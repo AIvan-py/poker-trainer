@@ -11,112 +11,14 @@
 <meta name="mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Карманные тузы">
-<!--artifact-start-->
 <title>Карманные тузы</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=Playfair+Display:wght@700;800&family=Unbounded:wght@500;700&display=swap">
-  <link rel="stylesheet" href="css/style.css?v=20261212-phase4">
+  <link rel="stylesheet" href="css/style.css?v=20261212-phase5">
 </head>
 <body>
 <div id="app">
-
-  <!-- Прежнее меню игры; недоступно из основного просмотра, удаление — фаза 5. -->
-  <section class="screen home" id="screen-home" hidden>
-    <div class="home-inner">
-      <div class="home-hero">
-        <div class="fan" aria-hidden="true">
-          <div class="card big s0"><span class="r">A</span><span class="ss">♠</span><span class="s">♠</span></div>
-          <div class="card big red s1"><span class="r">A</span><span class="ss">♥</span><span class="s">♥</span></div>
-        </div>
-        <h1>Карманные тузы</h1>
-        <p class="lede">Учись техасскому холдему за столом с ботами. Тренер подскажет каждый ход и объяснит, почему.</p>
-      </div>
-
-      <div class="settings">
-        <div class="field">
-          <span class="label" id="lbl-opp">Соперников за столом</span>
-          <div class="seg" role="radiogroup" aria-labelledby="lbl-opp" data-setting="opponents">
-            <button type="button" data-value="1">1</button>
-            <button type="button" data-value="3">3</button>
-            <button type="button" data-value="5">5</button>
-          </div>
-          <span class="hint" id="opp-hint"></span>
-        </div>
-        <div class="field">
-          <span class="label" id="lbl-mode">Как играют боты</span>
-          <div class="seg" role="radiogroup" aria-labelledby="lbl-mode" data-setting="tableMode">
-            <button type="button" data-value="showdown">Все до вскрытия</button>
-            <button type="button" data-value="normal">Как в жизни</button>
-          </div>
-          <span class="hint" id="mode-hint"></span>
-        </div>
-        <div class="field">
-          <span class="label" id="lbl-hint">Подсказки во время игры</span>
-          <div class="seg" role="radiogroup" aria-labelledby="lbl-hint" data-setting="coachMode">
-            <button type="button" data-value="percent">Проценты</button>
-            <button type="button" data-value="advice">Советы</button>
-            <button type="button" data-value="none">Ничего</button>
-          </div>
-          <span class="hint" id="coach-hint"></span>
-        </div>
-        <div class="field">
-          <span class="label" id="lbl-speed">Скорость ботов</span>
-          <div class="seg" role="radiogroup" aria-labelledby="lbl-speed" data-setting="speed">
-            <button type="button" data-value="normal">Спокойно</button>
-            <button type="button" data-value="fast">Быстро</button>
-          </div>
-        </div>
-        <label class="toggle" for="opt-combo">
-          <input type="checkbox" id="opt-combo">
-          <span>Чаще собирать комбинации <small>примерно каждая вторая раздача подкручивается так, чтобы у всех за столом чаще были флеши, стриты и фулл-хаусы. Проценты в такой игре не настоящие</small></span>
-        </label>
-        <label class="toggle" for="opt-4color">
-          <input type="checkbox" id="opt-4color">
-          <span>Четырёхцветная колода <small>бубны синие, трефы зелёные — масти не путаются</small></span>
-        </label>
-      </div>
-
-      <div class="home-actions">
-        <button type="button" class="btn-primary" id="btn-play">Сесть за стол</button>
-        <button type="button" class="btn-train" id="btn-train">
-          <b>Тренировка комбинаций</b>
-          <span>Учебные темы по кругу: комбинации, сравнения и редкие случаи. Выбери всех победителей или сразу открой разбор.</span>
-        </button>
-      </div>
-
-      <nav class="home-links">
-        <button type="button" data-open="rules">Правила за 3 минуты</button>
-        <button type="button" data-open="combos">Комбинации</button>
-        <button type="button" data-open="stats">Мой прогресс</button>
-      </nav>
-    </div>
-  </section>
-
-  <!-- Стол -->
-  <section class="screen table-screen" id="screen-table" hidden>
-    <header class="topbar">
-      <button type="button" class="icon-btn" id="btn-leave" aria-label="В меню">‹</button>
-      <div class="topbar-info"><b id="hand-no">Раздача 1</b><small id="hand-sub">Префлоп</small></div>
-      <button type="button" class="pill-btn" data-open="combos">Комбинации</button>
-      <button type="button" class="pill-btn" id="btn-log">Журнал</button>
-    </header>
-
-    <div class="table-wrap" id="table-wrap">
-      <div class="felt"></div>
-      <div class="center">
-        <div class="pot" id="pot"></div>
-        <div class="board" id="board"></div>
-      </div>
-      <div id="seats"></div>
-      <div class="toast" id="toast" hidden></div>
-    </div>
-
-    <div class="hero" id="hero"></div>
-    <div class="coach" id="coach" aria-live="polite"></div>
-    <div class="actions" id="actions"></div>
-
-  </section>
 
   <!-- Быстрый просмотр комбинаций — основной экран. -->
   <section class="screen page train study-screen" id="screen-train">
@@ -127,70 +29,6 @@
     </header>
     <div class="page-body" id="train-body"><p class="empty-note">Готовим пример…</p></div>
     <footer class="study-footer"><button type="button" class="btn-primary" id="training-next">Дальше</button></footer>
-  </section>
-
-  <!-- Разбор раздачи -->
-  <section class="screen page review" id="screen-review" hidden>
-    <header class="page-head">
-      <button type="button" class="icon-btn" data-back aria-label="К столу">‹</button>
-      <h2 id="review-title">Разбор раздачи</h2>
-    </header>
-    <div class="page-body" id="review-body"></div>
-    <div class="review-bar"><button type="button" class="btn-primary" id="next-hand">Следующая раздача</button></div>
-  </section>
-
-  <!-- Правила -->
-  <section class="screen page" id="screen-rules" hidden>
-    <header class="page-head">
-      <button type="button" class="icon-btn" data-back aria-label="Назад">‹</button>
-      <h2>Правила за 3 минуты</h2>
-    </header>
-    <div class="page-body prose">
-      <p class="lede">Техасский холдем: у каждого две свои карты, на стол выходят пять общих. Побеждает лучшая комбинация из пяти карт. Или тот, кто остался один, когда все сбросили.</p>
-
-      <h3>Как проходит раздача</h3>
-      <ol class="flow">
-        <li><b>Блайнды.</b> Два игрока слева от баттона (фишка «D») ставят обязательные ставки: малый блайнд — 10, большой — 20. Так в банке всегда есть за что бороться.</li>
-        <li><b>Префлоп.</b> Каждому раздают по 2 карты рубашкой вверх. Первый круг ставок.</li>
-        <li><b>Флоп.</b> На стол открывают 3 общие карты. Второй круг ставок.</li>
-        <li><b>Тёрн.</b> Четвёртая общая карта. Третий круг.</li>
-        <li><b>Ривер.</b> Пятая карта. Последний круг ставок.</li>
-        <li><b>Вскрытие.</b> Оставшиеся игроки открывают карты. Каждый собирает лучшие 5 из своих 2 и 5 общих.</li>
-      </ol>
-
-      <h3>Что можно делать в свой ход</h3>
-      <dl class="terms">
-        <dt>Фолд</dt><dd>Сбросить карты и выйти из раздачи. Вложенные фишки остаются в банке.</dd>
-        <dt>Чек</dt><dd>Пропустить ход, ничего не ставя. Можно, только если в этом круге никто не ставил.</dd>
-        <dt>Колл</dt><dd>Уравнять чужую ставку.</dd>
-        <dt>Ставка</dt><dd>Первым поставить фишки в этом круге.</dd>
-        <dt>Рейз</dt><dd>Повысить чужую ставку. Остальным придётся уравнять или сбросить.</dd>
-        <dt>Олл-ин</dt><dd>Поставить все свои фишки.</dd>
-      </dl>
-
-      <h3>Карты</h3>
-      <p>Старшинство: <b>A</b> (туз) — <b>K</b> (король) — <b>Q</b> (дама) — <b>J</b> (валет) — 10 — 9 … 2. Туз может быть и самой младшей картой в стрите A-2-3-4-5. Масти равны.</p>
-
-      <h3>Позиция решает</h3>
-      <p>Баттон (D) после флопа ходит последним. Он видит, что сделали все остальные, и это большое преимущество. Чем раньше твоя очередь, тем сильнее должна быть рука.</p>
-
-      <h3>Две главные идеи тренера</h3>
-      <dl class="terms">
-        <dt>Эквити</dt><dd>Твой шанс выиграть банк, если доиграть до конца. Тренер считает его, перебирая тысячи вариантов раздачи.</dd>
-        <dt>Пот-оддсы</dt><dd>Какую долю банка ты платишь за колл. Платишь 20 в банк 80 — вкладываешь 20 из 100, то есть 20%. Если шанс выиграть больше 20%, колл выгоден на дистанции.</dd>
-        <dt>Ауты</dt><dd>Карты, которые сделают твою руку сильной. Правило «2 и 4»: на флопе умножь ауты на 4, на тёрне — на 2, и получишь примерный шанс в процентах.</dd>
-      </dl>
-      <button type="button" class="btn-primary" data-open="table-new">Попробовать за столом</button>
-    </div>
-  </section>
-
-  <!-- Прогресс -->
-  <section class="screen page" id="screen-stats" hidden>
-    <header class="page-head">
-      <button type="button" class="icon-btn" data-back aria-label="Назад">‹</button>
-      <h2>Мой прогресс</h2>
-    </header>
-    <div class="page-body" id="stats-body"></div>
   </section>
 
   <!-- Компактные настройки просмотра. -->
@@ -212,7 +50,7 @@
     <button type="button" class="btn-primary" data-close="training-settings">Готово</button>
   </div>
 
-  <!-- Комбинации (поверх любого экрана) -->
+  <!-- Компактная шпаргалка -->
   <div class="sheet-backdrop" id="combos-backdrop" hidden></div>
   <div class="sheet combos" id="combos" role="dialog" aria-modal="true" aria-labelledby="combos-title" hidden>
     <div class="guide-toolbar">
@@ -242,18 +80,7 @@
     </div>
   </div>
 
-  <!-- Объяснение тренера -->
-  <div class="sheet-backdrop" id="explain-backdrop" hidden></div>
-  <div class="sheet explain" id="explain" hidden></div>
-
-  <!-- Журнал раздачи -->
-  <div class="sheet-backdrop" id="log-backdrop" hidden></div>
-  <div class="sheet log" id="log" hidden>
-    <div class="sheet-head"><h2>Журнал раздачи</h2><button type="button" class="icon-btn" data-close="log" aria-label="Закрыть">✕</button></div>
-    <ol class="log-list" id="log-list"></ol>
-  </div>
 </div>
-  <script type="module" src="js/app.js?v=20261212-phase4"></script>
-<!--artifact-end-->
+  <script type="module" src="js/app.js?v=20261212-phase5"></script>
 </body>
 </html>
