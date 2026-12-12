@@ -1,6 +1,6 @@
 import { parseCards } from './cards.js';
 import { evaluate, category, ranksOf, explainHand, compareHands } from './evaluator.js';
-import { TOPIC_DEFINITIONS } from './training-topics.js?v=20261212-phase3';
+import { TOPIC_DEFINITIONS } from './training-topics.js?v=20261212-phase4';
 
 const MAX_ATTEMPTS = 4;
 const DEFAULT_ATTEMPTS = 3;

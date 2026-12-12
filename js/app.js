@@ -8,7 +8,8 @@ import { handPct, POSITION_INFO } from './preflop.js';
 import { evaluate, shortName, rankName, comboCards, explainHand, handGroups, compareHands } from './evaluator.js';
 import { equity, equityKnown } from './equity.js';
 import { rigTable } from './rig.js?v=20261212-phase3';
-import { createTrainingState, nextTrainingDeal, getTrainingProgress } from './training.js?v=20261212-phase3';
+import { createTrainingState, nextTrainingDeal, generateTrainingDeal, getTrainingProgress } from './training.js?v=20261212-phase4';
+import { buildTrainingView, renderTrainingView } from './training-view.js?v=20261212-phase4';
 import { renderComboGuide, renderComboDetail, renderDrawGuide, renderGuideSources } from './guide-view.js?v=20261212-phase3';
 
 const $ = (s) => document.querySelector(s);
@@ -48,6 +49,15 @@ const LAYOUTS = {
 
 const settings = Object.assign({ opponents: 3, coachMode: 'percent', tableMode: 'showdown', speed: 'normal', fourColor: false, comboBoost: false }, store.get('settings', {}));
 if (settings.hintMode) { settings.coachMode = 'advice'; delete settings.hintMode; }
+function normalizeTrainingPreferences(saved, legacy = {}) {
+  const source = saved && saved.version === 1 ? saved : {};
+  const previous = legacy && typeof legacy === 'object' ? legacy : {};
+  const players = [2, 4, 6].includes(source.players) ? source.players
+    : [1, 3, 5].includes(previous.opponents) ? previous.opponents + 1 : 4;
+  const fourColor = typeof source.fourColor === 'boolean' ? source.fourColor : previous.fourColor === true;
+  return { version: 1, players, fourColor };
+}
+const trainingPreferences = normalizeTrainingPreferences(store.get('training-settings:v1', null), settings);
 const stats = Object.assign({ hands: 0, won: 0, wonSd: 0, wonFold: 0, net: 0, good: 0, ok: 0, bad: 0, mistakes: [], tq: 0, tr: 0 }, store.get('stats', {}));
 const MODE_HINT = {
   showdown: 'Боты не сбрасывают и не повышают — только уравнивают. Каждая раздача доходит до вскрытия, колода честная. Так видно по правде, как часто слабые карты проигрывают.',
@@ -62,6 +72,7 @@ const COACH_HINT = {
 let game = null;
 let meta = [];
 let train = null;
+let trainingAdvancePending = false;
 // Прогресс просмотра учебных тем хранится отдельно от прежней игровой статистики.
 let trainingState = createTrainingState(store.get('training:v1', null));
 const ui = {
@@ -82,31 +93,39 @@ function cardHTML(c, cls = '') {
 }
 
 /* ---------- Навигация ---------- */
-let current = 'home';
-let comboOpener = null;
+let current = 'train';
+let activeSheet = null;
+const sheetOpeners = new Map();
 function showScreen(name) {
   current = name;
   for (const el of $$('.screen')) el.hidden = el.id !== `screen-${name}`;
   if (name === 'home') renderHome();
   if (name === 'stats') renderStats();
   if (name === 'review') { if (train?.active) renderTrainReview(); else renderReview(); window.scrollTo(0, 0); $('#screen-review').scrollTop = 0; }
-  if (name === 'train') { renderTrain(); $('#screen-train').scrollTop = 0; }
+  if (name === 'train') { renderTrain(); $('#train-body').scrollTop = 0; }
 }
 
 function openSheet(id, focus = null) {
-  if (id === 'combos') { comboOpener = document.activeElement; renderCombos(focus); }
+  const opener = document.activeElement;
+  if (activeSheet && activeSheet !== id) closeSheet(activeSheet, false);
+  sheetOpeners.set(id, opener);
+  if (id === 'combos') renderCombos(focus);
+  if (id === 'training-settings') renderTrainingSettings();
   if (id === 'log') renderLog();
   if (id === 'explain' && !renderExplain()) return;
   $(`#${id}`).hidden = false;
   $(`#${id}-backdrop`).hidden = false;
+  activeSheet = id;
   if (id === 'combos') {
     ((focus && $('#guide-detail-title')) || $('#combos [data-close]'))?.focus({ preventScroll: true });
   }
+  if (id === 'training-settings') $('#training-settings [data-close]')?.focus({ preventScroll: true });
 }
-function closeSheet(id) {
+function closeSheet(id, restoreFocus = true) {
   $(`#${id}`).hidden = true;
   $(`#${id}-backdrop`).hidden = true;
-  if (id === 'combos') comboOpener?.focus({ preventScroll: true });
+  if (activeSheet === id) activeSheet = null;
+  if (restoreFocus) sheetOpeners.get(id)?.focus({ preventScroll: true });
 }
 
 /* ---------- Главный экран ---------- */
@@ -161,51 +180,79 @@ function tableBots() {
 
 /* ---------- Тренировка комбинаций ---------- */
 function startTraining() {
-  const bots = tableBots();
+  const bots = BOTS.slice(0, trainingPreferences.players - 1);
   meta = [{ color: '#ebe7db' }, ...bots];
-  train = { active: true, players: [{ name: 'Ты' }, ...bots.map((b) => ({ name: b.name }))], no: 0 };
+  train = { active: true, players: trainingPlayers(), no: 0 };
+  document.body.classList.toggle('four-color', trainingPreferences.fourColor);
+  store.set('training-settings:v1', trainingPreferences);
   nextTraining();
 }
 
+function trainingPlayers() {
+  return [{ name: 'Ты', color: '#ebe7db' }, ...BOTS.slice(0, trainingPreferences.players - 1).map(({ name, color, f }) => ({ name, color, f }))];
+}
+
 function nextTraining() {
-  if (!train?.active || (train.pendingState && !train.resolved)) return;
-  const { deal, state } = nextTrainingDeal(train.players.length, trainingState, Math.random);
-  const { board, holes, scores, winners } = deal;
-  train.players.forEach((p, i) => { p.hole = holes[i]; });
-  Object.assign(train, { board, scores, winners, topic: deal, pendingState: state, selected: [], resolved: false, outcome: null });
-  train.no++;
-  showScreen('train');
+  if (!train?.active || trainingAdvancePending) return;
+  trainingAdvancePending = true;
+  $('#training-next').disabled = true;
+  try {
+    const { deal, state } = nextTrainingDeal(trainingPreferences.players, trainingState, Math.random);
+    const players = trainingPlayers().map((p, i) => ({ ...p, hole: deal.holes[i] }));
+    const view = buildTrainingView(players, deal.board);
+    Object.assign(train, { players, board: deal.board, scores: deal.scores, winners: deal.winners, topic: deal,
+      view, pendingState: state, selected: [], resolved: false, outcome: null });
+    train.no++;
+    showScreen('train');
+    // Учитываем только успешно открытый пример. Повторный render ничего не засчитывает.
+    train.resolved = true;
+    train.outcome = 'viewed';
+    trainingState = state;
+    store.set('training:v1', trainingState);
+  } finally {
+    requestAnimationFrame(() => { trainingAdvancePending = false; $('#training-next').disabled = false; });
+  }
 }
 
 function renderTrain() {
-  if (!train) return;
-  const savedProgress = getTrainingProgress(trainingState);
-  const pendingProgress = getTrainingProgress(train.pendingState);
-  const progress = pendingProgress.cycle > savedProgress.cycle
-    ? { ...savedProgress, cycle: pendingProgress.cycle, seen: 0 }
-    : savedProgress;
-  $('#train-score').textContent = `Темы ${progress.seen}/${progress.total}`;
-  $('#train-score').title = `Круг ${progress.cycle}. Всего просмотрено примеров: ${progress.totalSeen}`;
-  const order = train.players.map((_, i) => i);
-  $('#train-body').innerHTML = `
-    <p class="tq-hint">Круг ${progress.cycle} · просмотрено ${progress.seen} из ${progress.total} тем. Тема засчитывается после открытия разбора.</p>
-    <div><div class="section-label">На столе</div><div class="rv-board">${train.board.map((c) => cardHTML(c)).join('')}</div></div>
-    <p class="tq-prompt">${train.resolved ? 'Этот пример уже разобран.' : 'У кого лучшая рука? Выбери всех победителей.'}</p>
-    <div class="tq-list">${order.map((i) => {
-      const p = train.players[i];
-      const selected = train.selected.includes(i);
-      return `<button type="button" class="tq" data-pick="${i}" aria-pressed="${selected}"${train.resolved ? ' disabled' : ''}>
-        <span class="avatar" style="--c:${meta[i].color}">${i === 0 ? 'Я' : esc(p.name[0])}</span>
-        <b>${esc(p.name)}</b>
-        <span class="tq-cards">${p.hole.map((c) => cardHTML(c)).join('')}</span>
-        <span class="tq-selected" aria-hidden="true">${selected ? '✓' : ''}</span>
-      </button>`;
-    }).join('')}</div>
-    <div class="tq-actions">${train.resolved
-      ? '<button type="button" class="btn-primary" id="train-reveal">Вернуться к разбору</button>'
-      : `<button type="button" class="btn-primary" id="train-check"${train.selected.length ? '' : ' disabled'}>Проверить выбор</button>
-         <button type="button" class="btn-ghost" id="train-reveal">Показать разбор без ответа</button>`}</div>
-    <p class="tq-hint">Каждый собирает лучшие 5 карт из своих 2 и 5 на столе. Шпаргалка — по кнопке «Комбинации» сверху.</p>`;
+  if (!train?.view) return;
+  const progress = getTrainingProgress(train.pendingState);
+  $('#train-score').textContent = `Круг ${progress.cycle} · темы ${progress.seen}/${progress.total}`;
+  $('#train-score').title = `Всего просмотрено примеров: ${progress.totalSeen}`;
+  $('#train-body').innerHTML = `${renderTrainingView(train.view, cardHTML)}
+    <details class="study-topic"><summary>Тема: ${esc(train.topic.title)}</summary><p>${esc(train.topic.description)}</p></details>`;
+}
+
+function renderTrainingSettings() {
+  for (const button of $$('[data-training-players]')) {
+    button.setAttribute('aria-pressed', String(Number(button.dataset.trainingPlayers) === trainingPreferences.players));
+  }
+  $('#training-four-color').checked = trainingPreferences.fourColor;
+  const progress = getTrainingProgress(trainingState);
+  $('#training-progress').textContent = `Круг ${progress.cycle}: просмотрено ${progress.seen} из ${progress.total} тем. Всего примеров: ${progress.totalSeen}.`;
+  renderInstall();
+}
+
+function setTrainingPlayers(n) {
+  if (![2, 4, 6].includes(n) || n === trainingPreferences.players) return;
+  const deal = generateTrainingDeal(train.topic.topicId, n, Math.random);
+  const players = [{ name: 'Ты', color: '#ebe7db' }, ...BOTS.slice(0, n - 1).map(({ name, color, f }) => ({ name, color, f }))]
+    .map((p, i) => ({ ...p, hole: deal.holes[i] }));
+  const view = buildTrainingView(players, deal.board);
+  trainingPreferences.players = n;
+  Object.assign(train, { players, board: deal.board, scores: deal.scores, winners: deal.winners, topic: deal, view });
+  meta = [{ color: '#ebe7db' }, ...BOTS.slice(0, n - 1)];
+  renderTrain();
+  $('#train-body').scrollTop = 0;
+  store.set('training-settings:v1', trainingPreferences);
+  renderTrainingSettings();
+}
+
+function setTrainingFourColor(enabled) {
+  if (typeof enabled !== 'boolean') return;
+  trainingPreferences.fourColor = enabled;
+  document.body.classList.toggle('four-color', enabled);
+  store.set('training-settings:v1', trainingPreferences);
 }
 
 function pickTrain(i) {
@@ -959,6 +1006,7 @@ document.addEventListener('click', (e) => {
   }
   if (t.dataset.guideTab) return setGuideTab(t.dataset.guideTab);
   if (t.dataset.combo) return openSheet('combos', t.dataset.combo);
+  if (t.dataset.trainingPlayers) return setTrainingPlayers(Number(t.dataset.trainingPlayers));
   if (t.dataset.pick !== undefined) return pickTrain(Number(t.dataset.pick));
 
   const seg = t.closest('.seg');
@@ -973,7 +1021,7 @@ document.addEventListener('click', (e) => {
   }
   if (t.dataset.open) {
     const what = t.dataset.open;
-    if (what === 'combos') openSheet('combos');
+    if (what === 'combos' || what === 'training-settings') openSheet(what);
     else if (what === 'review') showScreen('review');
     else if (what === 'table-new') { if (game) { showScreen('table'); resume(); } else startTable(); }
     else showScreen(what);
@@ -999,6 +1047,7 @@ document.addEventListener('click', (e) => {
     return toast(`${game.players[i].name} — ${st.label.toLowerCase()}: ${st.desc}.`);
   }
   switch (t.id) {
+    case 'training-next': return nextTraining();
     case 'btn-play': if (train) train.active = false; return game ? (showScreen('table'), resume()) : startTable();
     case 'install-btn': installPrompt?.prompt(); return;
     case 'btn-leave': clearTimeout(ui.timer); return showScreen('home');
@@ -1022,26 +1071,26 @@ document.addEventListener('click', (e) => {
     default:
   }
 });
-for (const id of ['combos', 'log', 'explain']) $(`#${id}-backdrop`).addEventListener('click', () => closeSheet(id));
+for (const id of ['combos', 'training-settings', 'log', 'explain']) $(`#${id}-backdrop`).addEventListener('click', () => closeSheet(id));
 document.addEventListener('keydown', (e) => {
-  if ($('#combos').hidden) return;
-  if (e.key === 'Escape') { e.preventDefault(); closeSheet('combos'); }
+  if (!activeSheet || $(`#${activeSheet}`).hidden) return;
+  if (e.key === 'Escape') { e.preventDefault(); closeSheet(activeSheet); return; }
   if (e.key !== 'Tab') return;
-  const controls = [...$('#combos').querySelectorAll('button, a[href], summary')].filter((el) => el.getClientRects().length);
+  const controls = [...$(`#${activeSheet}`).querySelectorAll('button:not(:disabled), input:not(:disabled), a[href], summary')].filter((el) => el.getClientRects().length);
   const first = controls[0], last = controls[controls.length - 1];
   if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); }
   else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
 });
 $('#opt-4color').addEventListener('change', (e) => { settings.fourColor = e.target.checked; saveSettings(); });
 $('#opt-combo').addEventListener('change', (e) => { settings.comboBoost = e.target.checked; saveSettings(); });
+$('#training-four-color').addEventListener('change', (e) => setTrainingFourColor(e.target.checked));
 
 function resume() {
   if (game.phase === 'done') { render(); return; }
   loop();
 }
 
-renderHome();
-showScreen('home');
+startTraining();
 
 try {
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {

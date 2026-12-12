@@ -185,7 +185,7 @@ export const TOPIC_DEFINITIONS = [
     id: "different-categories", title: "Сравнение разных комбинаций", guideId: "full-house",
     description: "Сначала сравнивают категорию комбинации. Кикер более слабой категории её не спасает.",
     expectation: {"categories":[6,3],"winnerMode":"first","compare":{"kind":"category","role":"category","rankIndex":null}},
-    templates: [{"id":"different-categories-base","board":"Ah 7d 7c Qs 2h","holes":["Ad Ac","7h Ks","2s 2d","2c 3s","3h 3d","3c 4s"],"rankShifts":[0]}],
+    templates: [{"id":"different-categories-base","board":"Ah 7d 7c Qs 2h","holes":["Ad Ac","7h Ks","2s 3s","2d 3h","2c 3d","3c 4s"],"rankShifts":[0]}],
   },
   {
     id: "two-pair-lower-pair", title: "Две пары: младшая пара", guideId: "two-pair",
