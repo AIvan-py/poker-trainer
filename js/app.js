@@ -8,7 +8,7 @@ import { handPct, POSITION_INFO } from './preflop.js';
 import { evaluate, shortName, rankName, comboCards, explainHand, handGroups, compareHands, whyBeats } from './evaluator.js';
 import { equity, equityKnown } from './equity.js';
 import { rigTable, dealTrainingSet } from './rig.js';
-import { renderComboGuide, renderDrawGuide, renderGuideSources } from './guide-view.js';
+import { renderComboGuide, renderDrawGuide, renderGuideSources } from './guide-view.js?v=20261212-phase2';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];

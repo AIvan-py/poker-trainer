@@ -1,7 +1,7 @@
 // Шпаргалка: готовые примеры оцениваются тем же алгоритмом, что и раздачи.
 import { parseCards, rankOf, prettyCard } from './cards.js';
 import { explainHand, handGroups, compareHands, ranksOf } from './evaluator.js';
-import { COMBINATIONS, DRAWS, GUIDE_SOURCES } from './guide.js';
+import { COMBINATIONS, DRAWS, GUIDE_SOURCES } from './guide.js?v=20261212-phase2';
 
 const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const isWheel = (hand) => (hand.cat === 4 || hand.cat === 8) && ranksOf(hand.score)[0] === 3;
