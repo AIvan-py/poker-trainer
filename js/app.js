@@ -5,7 +5,7 @@ import { advise, grade, actionLabel } from './coach.js';
 import { rankOf, suitOf, rankLabel, SUIT_SYMBOLS, SUITS, parseCards, prettyCard } from './cards.js';
 import { analyze, drawText } from './handinfo.js';
 import { handPct, POSITION_INFO } from './preflop.js';
-import { evaluate, shortName, rankName, comboCards, explainHand, handGroups, whyBeats } from './evaluator.js';
+import { evaluate, shortName, rankName, comboCards, explainHand, handGroups, compareHands, whyBeats } from './evaluator.js';
 import { equity, equityKnown } from './equity.js';
 import { rigTable, dealTrainingSet } from './rig.js';
 
@@ -72,7 +72,8 @@ function cardHTML(c, cls = '') {
   if (c === 'back') return `<div class="card back ${cls}"></div>`;
   const s = suitOf(c);
   const red = s === 1 || s === 2 ? 'red' : '';
-  return `<div class="card ${red} s${SUITS[s]} ${cls}" role="img" aria-label="${prettyCard(c)}"><span class="r">${rankLabel(rankOf(c))}</span><span class="ss">${SUIT_SYMBOLS[s]}</span><span class="s">${SUIT_SYMBOLS[s]}</span></div>`;
+  const decisive = cls.split(' ').includes('decisive') ? ', решает сравнение' : '';
+  return `<div class="card ${red} s${SUITS[s]} ${cls}" role="img" aria-label="${prettyCard(c)}${decisive}"><span class="r">${rankLabel(rankOf(c))}</span><span class="ss">${SUIT_SYMBOLS[s]}</span><span class="s">${SUIT_SYMBOLS[s]}</span></div>`;
 }
 
 /* ---------- Навигация ---------- */
@@ -204,15 +205,18 @@ function renderTrainReview() {
   const wEx = explainHand(train.players[w].hole, train.board);
   const pEx = explainHand(train.players[train.picked].hole, train.board);
   const wName = train.winners.map((i) => (i === 0 ? 'тебя' : meta[i].gen)).join(' и ');
+  const result = train.winners.length > 1
+    ? `Ничья: у ${esc(wName)} одинаковая лучшая рука — ${esc(wEx.name.toLowerCase())}`
+    : `Лучшая рука у ${esc(wName)}: ${esc(wEx.name.toLowerCase())}`;
   const verdict = right
-    ? `<div class="verdict right">Верно! ${train.winners.length > 1 ? 'Ничья: одинаковые руки' : `Лучшая рука у ${esc(wName)}: ${esc(wEx.name.toLowerCase())}`}</div>`
-    : `<div class="verdict wrong">Не угадал. Лучшая рука у ${esc(wName)}: ${esc(wEx.name.toLowerCase())}
+    ? `<div class="verdict right">Верно! ${result}</div>`
+    : `<div class="verdict wrong">Не угадал. ${result}
         <small>${esc(train.picked === 0 ? 'У тебя' : `У ${meta[train.picked].gen}`)}: ${esc(pEx.name.toLowerCase())}. ${esc(whyBeats(wEx, pEx))}.</small></div>`;
   $('#review-title').textContent = `Тренировка · ${train.no}`;
   $('#review-body').innerHTML = `${verdict}
     <div><div class="section-label">На столе</div><div class="rv-board">${train.board.map((c) => cardHTML(c)).join('')}</div></div>
     <div><div class="section-label">Кто с чем</div>
-      <p class="rv-note" style="margin-bottom:10px"><span class="legend-mine"><i></i> карты из руки игрока · зелёная рамка — сама комбинация</span></p>
+      ${reviewLegendHTML()}
       <div class="pb-list">${playerBlocks(entries, train.board, train.players)}</div></div>`;
   $('#screen-review .review-bar .btn-primary').textContent = 'Дальше';
 }
@@ -331,32 +335,75 @@ function humanAct(type) {
 }
 
 /* ---------- Карточки игроков в разборе: комбинация по группам ---------- */
+function reviewLegendHTML() {
+  return `<p class="rv-note review-legend">
+    <span class="legend-mine"><i aria-hidden="true"></i> золотая рамка — карта из руки игрока</span>
+    <span>Зелёная рамка вокруг группы — сама комбинация.</span>
+    <span class="legend-decisive"><i aria-hidden="true"></i> синяя метка — решающее отличие в сравнении ниже</span>
+  </p>`;
+}
+
+/** Какие карманные карты вошли в выбранную пятёрку и в какой роли. */
+function handContribution(ex, isHero) {
+  if (ex.playsBoard) return 'лучшая пятёрка целиком на столе; карманные карты её не улучшают';
+  const origin = isHero ? 'из твоей руки' : 'из руки игрока';
+  const inCombo = ex.fromHand.filter((c) => ex.combo.has(c));
+  const rest = ex.fromHand.filter((c) => !ex.combo.has(c));
+  const parts = [];
+  if (ex.cat === 0) {
+    const high = ex.fromHand.filter((c) => rankOf(c) === rankOf(ex.five[0]));
+    const others = ex.fromHand.filter((c) => !high.includes(c));
+    if (high.length) parts.push(`старшая карта ${high.map(prettyCard).join(' ')}`);
+    if (others.length) parts.push(`дополнительные карты лучшей пятёрки ${others.map(prettyCard).join(' ')}`);
+  } else {
+    if (inCombo.length) parts.push(`в комбинации ${inCombo.map(prettyCard).join(' ')}`);
+    if (rest.length) parts.push(`${rest.length === 1 ? 'кикер' : 'кикеры'} ${rest.map(prettyCard).join(' ')}`);
+  }
+  return parts.length ? `${origin}: ${parts.join('; ')}` : 'карманные карты не входят в лучшую пятёрку';
+}
+
 /** Победители первыми, потом по силе руки. Каждому — его карты, комбинация по группам и почему она слабее лучшей. */
 function playerBlocks(entries, board, players = game.players) {
+  if (!entries.length) return '';
   const sorted = [...entries].sort((a, b) => (b.won - a.won) || (b.score - a.score));
-  const best = explainHand(players[sorted[0].id].hole, board);
-  const tie = sorted.filter((x) => x.won).length > 1;
+  const ranked = [...entries].sort((a, b) => b.score - a.score);
+  const hands = new Map(entries.map((x) => [x.id, explainHand(players[x.id].hole, board)]));
+  const bestEntry = ranked[0];
+  const best = hands.get(bestEntry.id);
+  const leaders = ranked.filter((x) => x.score === best.score);
+  const runnerUp = ranked.find((x) => x.score < best.score);
+  const tie = leaders.length > 1;
+  const playerName = (id) => id === 0 ? 'Ты' : players[id].name;
   return sorted.map((x) => {
     const p = players[x.id];
-    const ex = explainHand(p.hole, board);
+    const ex = hands.get(x.id);
     const groups = handGroups(p.hole, board);
     const mine = new Set(p.hole);
     const who = x.id === 0 ? 'Ты' : esc(p.name);
-    const inCombo = ex.fromHand.filter((c) => ex.combo.has(c));
-    const whose = x.id === 0 ? 'твоей руки' : 'руки';
-    const fromHand = inCombo.length ? `в комбинации из ${whose}: ${inCombo.map(prettyCard).join(' ')}`
-      : ex.fromHand.length ? `из ${whose} в счёт идёт только кикер ${ex.fromHand.map(prettyCard).join(' ')}`
-        : `комбинация целиком на столе, ${x.id === 0 ? 'твоя' : ''} рука не участвует`;
-    const why = x.won ? (tie ? 'Руки одинаковые — банк делится поровну' : 'Лучшая рука за столом') : whyBeats(best, ex);
+    const fromHand = handContribution(ex, x.id === 0);
+    const isBest = x.score === best.score;
+    const opponent = isBest ? runnerUp : bestEntry;
+    const comparison = opponent
+      ? (isBest ? compareHands(ex, hands.get(opponent.id)) : compareHands(best, ex))
+      : compareHands(best, ex);
+    const decisive = new Set(isBest ? comparison.winnerCards : comparison.loserCards);
+    const tieText = isBest && tie
+      ? `Равные лучшие руки: ${leaders.map((p) => playerName(p.id)).join(', ')}. Все пять рангов совпадают; масти не дают преимущества. `
+      : '';
+    const why = tieText + (opponent
+      ? `Сравнение: ${playerName(isBest ? x.id : bestEntry.id)} и ${playerName(isBest ? opponent.id : x.id)}. ${comparison.text}.`
+      : 'Все показанные руки равны по силе.');
+    const resultLabel = !x.won ? '' : !isBest ? ' · часть банка'
+      : tie ? ' · ничья' : ' · выиграл' + (x.id !== 0 && isF(x.id) ? 'а' : '');
     return `<article class="pb ${x.won ? 'won' : ''}" data-combo="${esc(ex.short)}" role="button" tabindex="0" title="Открыть в справочнике">
       <div class="pb-head">
         <span class="avatar" style="--c:${meta[x.id].color}">${x.id === 0 ? 'Я' : esc(p.name[0])}</span>
-        <span class="pb-who"><b>${who}${x.won ? (tie ? ' · ничья' : ' · выиграл' + (x.id !== 0 && isF(x.id) ? 'а' : '')) : ''}</b><small>${x.id === 0 ? 'твои карты' : 'карты'} →</small></span>
+        <span class="pb-who"><b>${who}${resultLabel}</b><small>${x.id === 0 ? 'твои карты' : 'карты'} →</small></span>
         <span class="pb-hole">${p.hole.map((c) => cardHTML(c, 'mine')).join('')}</span>
       </div>
       <div class="pb-hand">${esc(ex.name)}</div>
       <div class="groups">${groups.map((g) => `<div class="grp ${g.main ? 'main' : ''}">
-        <div class="grp-cards">${g.cards.map((c) => cardHTML(c, mine.has(c) ? 'mine' : '')).join('')}</div>
+        <div class="grp-cards">${g.cards.map((c) => cardHTML(c, [mine.has(c) ? 'mine' : '', decisive.has(c) ? 'decisive' : ''].filter(Boolean).join(' '))).join('')}</div>
         <span class="grp-label">${esc(g.label)}</span></div>`).join('')}</div>
       <p class="pb-rule">${esc(cap(ex.rule))}; ${esc(fromHand)}.${groups.some((g) => g.note) ? ` ${esc(groups.find((g) => g.note).note)}.` : ''}</p>
       <p class="pb-why">${esc(why)}</p>
@@ -415,6 +462,7 @@ function whatIfHTML(w) {
     <p class="rv-note" style="color:var(--text);font-weight:600">${esc(head)}</p>
     <div class="rv-board">${w.runout.map((c, k) => cardHTML(c, k >= w.board.length ? 'future' : '')).join('')}</div>
     <p class="rv-note">Карты в пунктирной рамке ещё не вышли, когда раздача закончилась.</p>
+    ${reviewLegendHTML()}
     <div class="pb-list">${blocks}</div>
     <p class="rv-note">${esc(lesson + coach)} Один исход — везение или невезение; учись по проценту.</p>`;
 }
@@ -442,8 +490,8 @@ function renderReview() {
   const names = winnerIds.map((id) => (id === 0 ? 'ты' : game.players[id].name));
   let title;
   if (r.winnings[0] && winnerIds.length === 1) title = `Ты выиграл банк ${fmt(total)}`;
-  else if (r.winnings[0]) title = `Ничья: банк ${fmt(total)} делится, тебе ${fmt(r.winnings[0])}`;
-  else title = `Банк ${fmt(total)} забирает ${names.join(', ')}`;
+  else if (r.winnings[0]) title = `Банк ${fmt(total)} распределён; тебе ${fmt(r.winnings[0])}`;
+  else title = `Банк ${fmt(total)} ${names.length > 1 ? 'забирают' : 'забирает'} ${names.join(', ')}`;
   const netText = `${net > 0 ? '+' : ''}${fmt(net)}`;
   const sub = r.showdown
     ? `Дошли до вскрытия. Итог для тебя: ${netText}`
@@ -454,7 +502,7 @@ function renderReview() {
     const entries = game.players.filter((p) => !p.folded).map((p) => ({ id: p.id, score: r.hands[p.id].score, won: !!r.winnings[p.id] }));
     body += `<div><div class="section-label">На столе</div><div class="rv-board">${game.board.map((c) => cardHTML(c)).join('')}</div></div>
       <div><div class="section-label">Вскрытие: кто с чем</div>
-      <p class="rv-note" style="margin-bottom:10px"><span class="legend-mine"><i></i> карты из руки игрока · зелёная рамка — сама комбинация</span></p>
+      ${reviewLegendHTML()}
       <div class="pb-list">${playerBlocks(entries, game.board)}</div></div>`;
   } else if (ui.whatIf && (ui.whatIf.by === 'me' || !r.showdown)) {
     body += `<div>${whatIfHTML(ui.whatIf)}</div>`;
@@ -467,7 +515,7 @@ function renderReview() {
     if (folded.length && !ui.revealAll) body += `<button type="button" class="btn-ghost" id="reveal">Подсмотреть карты соперников</button>`;
     else if (ui.revealAll) {
       const entries = game.players.filter((p) => p.id !== 0).map((p) => ({ id: p.id, score: evaluate(p.hole.concat(game.board)), won: false }));
-      if (game.board.length >= 3) body += `<div class="pb-list">${playerBlocks([{ id: 0, score: evaluate(me.hole.concat(game.board)), won: false }, ...entries], game.board)}</div>`;
+      if (game.board.length >= 3) body += `${reviewLegendHTML()}<div class="pb-list">${playerBlocks([{ id: 0, score: evaluate(me.hole.concat(game.board)), won: false }, ...entries], game.board)}</div>`;
       else body += `<div class="pb-list">${game.players.filter((p) => p.id !== 0).map((p) => `<article class="pb"><div class="pb-head"><span class="avatar" style="--c:${meta[p.id].color}">${esc(p.name[0])}</span><span class="pb-who"><b>${esc(p.name)}</b></span><span class="pb-hole">${p.hole.map((c) => cardHTML(c)).join('')}</span></div></article>`).join('')}</div>`;
     }
   }

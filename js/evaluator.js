@@ -136,10 +136,11 @@ export function comboCards(cards) {
   const score = evaluate(cards);
   const cat = category(score);
   if (cat === 0) return [];
-  if (cat === 4 || cat === 5 || cat === 8) return cards.length >= 5 ? bestFive(cards) : [];
+  const five = cards.length >= 5 ? bestFive(cards) : cards.slice();
+  if (cat === 4 || cat === 5 || cat === 8) return five;
   const [r0, r1] = ranksOf(score);
   const ranks = cat === 1 || cat === 3 || cat === 7 ? [r0] : [r0, r1];
-  return cards.filter((c) => ranks.includes(c >> 2));
+  return five.filter((c) => ranks.includes(c >> 2));
 }
 
 /** Короткое правило комбинации для новичка. */
@@ -162,10 +163,12 @@ export function explainHand(hole, board) {
   const score = evaluate(all);
   const cat = category(score);
   const isRoyal = cat === 8 && ranksOf(score)[0] === 12;
-  const combo = new Set(comboCards(all));
+  const playsBoard = board.length === 5 && evaluate(board) === score;
+  // При равной силе общая доска сама даёт лучшие пять: карманные карты не нужны.
+  const five = playsBoard ? board.slice() : all.length >= 5 ? bestFive(all) : all.slice();
+  const combo = new Set(comboCards(five));
   // сначала карты комбинации, потом кикеры; внутри — по старшинству
-  const five = (all.length >= 5 ? bestFive(all) : all.slice())
-    .sort((a, b) => (combo.has(b) - combo.has(a)) || ((b >> 2) - (a >> 2)));
+  five.sort((a, b) => (combo.has(b) - combo.has(a)) || ((b >> 2) - (a >> 2)));
   return {
     score,
     cat,
@@ -175,6 +178,7 @@ export function explainHand(hole, board) {
     five,
     combo,
     fromHand: five.filter((c) => hole.includes(c)),
+    playsBoard,
   };
 }
 
@@ -182,10 +186,7 @@ const byRankDesc = (a, b) => (b >> 2) - (a >> 2);
 
 /** Комбинация, разложенная по группам с подписями: [J J] пара · [8 8] пара · [10] кикер. */
 export function handGroups(hole, board) {
-  const all = hole.concat(board);
-  const score = evaluate(all);
-  const cat = category(score);
-  const five = all.length >= 5 ? bestFive(all) : all.slice();
+  const { score, cat, five } = explainHand(hole, board);
   const r = ranksOf(score);
   const ofRank = (rk) => five.filter((c) => (c >> 2) === rk);
   const rest = (used) => five.filter((c) => !used.includes(c)).sort(byRankDesc);
@@ -216,21 +217,73 @@ export function handGroups(hole, board) {
   }
 }
 
-/** Почему рука w побеждает руку l (обе — результат explainHand). */
-export function whyBeats(w, l) {
-  if (w.score === l.score) return 'Руки равны — банк делится';
-  if (w.cat !== l.cat) return `${w.short} сильнее, чем ${l.short.toLowerCase()}`;
+const CARD_ORDINALS = ['первая', 'вторая', 'третья', 'четвёртая', 'пятая'];
+const KICKER_ORDINALS = ['первый', 'второй', 'третий'];
+const cardsOfRank = (hand, rank) => hand.five.filter((c) => (c >> 2) === rank);
+const categoryCards = (hand) => hand.cat === 0
+  ? cardsOfRank(hand, ranksOf(hand.score)[0])
+  : hand.five.filter((c) => hand.combo.has(c));
+
+/**
+ * Почему w сильнее l (результаты explainHand, w.score >= l.score).
+ * rankIndex — индекс первого различия в ranksOf, начиная с нуля.
+ * Для одинаковой категории подсвечивается только решающий ранг из выбранных пяти.
+ */
+export function compareHands(w, l) {
+  if (w.score === l.score) {
+    return { kind: 'tie', text: 'Руки равны — банк делится', winnerCards: [], loserCards: [], rankIndex: null, role: null };
+  }
+  if (w.cat !== l.cat) {
+    return {
+      kind: 'category',
+      text: `${w.short} сильнее, чем ${l.short.toLowerCase()}`,
+      winnerCards: categoryCards(w),
+      loserCards: categoryCards(l),
+      rankIndex: null,
+      role: 'category',
+    };
+  }
   const a = ranksOf(w.score), b = ranksOf(l.score);
   const i = a.findIndex((x, k) => x !== b[k]);
-  const both = `У обоих ${w.short.toLowerCase()}`;
+  const result = (role, text) => ({
+    kind: 'rank', text,
+    winnerCards: cardsOfRank(w, a[i]),
+    loserCards: cardsOfRank(l, b[i]),
+    rankIndex: i, role,
+  });
   const cat = w.cat;
-  if (cat === 4 || cat === 8) return `${both}, но до ${GEN[a[0]]} старше, чем до ${GEN[b[0]]}`;
-  if (cat === 5) return `${both}, но старшая карта ${NOM[a[i]]} старше, чем ${NOM[b[i]]}`;
-  if (cat === 0) return `${both}, решает ${i === 0 ? 'старшая карта' : 'следующая карта'}: ${NOM[a[i]]} старше, чем ${NOM[b[i]]}`;
+  if (cat === 8 && a[0] === 12) {
+    return result('straight-high', `Роял-флеш сильнее стрит-флеша до ${GEN[b[0]]}`);
+  }
+  const both = `У обоих ${CATEGORY_NAMES[cat].toLowerCase()}`;
+  if (cat === 4 || cat === 8) {
+    return result('straight-high', `${both}; до ${GEN[a[0]]} старше, чем до ${GEN[b[0]]}`);
+  }
+  if (cat === 5 || cat === 0) {
+    return result(cat === 5 ? 'flush-card' : 'high-card',
+      `${both}; решает ${CARD_ORDINALS[i]} карта: ${NOM[a[i]]} старше, чем ${NOM[b[i]]}`);
+  }
   const groups = cat === 2 ? 2 : cat === 6 ? 2 : 1;
   if (i < groups) {
-    const what = cat === 2 ? (i === 0 ? 'старшая пара' : 'вторая пара') : cat === 6 ? (i === 0 ? 'тройка' : 'пара') : cat === 1 ? 'пара' : cat === 3 ? 'тройка' : 'каре';
-    return `${both}, но ${what} ${NOM_PL[a[i]]} старше, чем ${NOM_PL[b[i]]}`;
+    if (cat === 2) {
+      const higher = i === 0;
+      return result(higher ? 'higher-pair' : 'lower-pair',
+        `${higher ? both : 'Старшие пары равны'}; решает ${higher ? 'старшая' : 'младшая'} пара: ${NOM_PL[a[i]]} старше, чем ${NOM_PL[b[i]]}`);
+    }
+    if (cat === 6) {
+      return result(i === 0 ? 'trips' : 'pair',
+        `${i === 0 ? both : 'Тройки фулл-хаусов равны'}; решает ${i === 0 ? 'тройка' : 'пара'}: ${NOM_PL[a[i]]} старше, чем ${NOM_PL[b[i]]}`);
+    }
+    const role = cat === 1 ? 'pair' : cat === 3 ? 'trips' : 'quads';
+    const name = cat === 1 ? 'Пара' : cat === 3 ? 'Тройка' : 'Каре';
+    const genitive = cat === 1 ? 'пары' : cat === 3 ? 'тройки' : 'каре';
+    return result(role, `${name} ${GEN_PL[a[i]]} старше ${genitive} ${GEN_PL[b[i]]}`);
   }
-  return `${both} и одинаковые по старшинству, решает кикер: ${NOM[a[i]]} старше, чем ${NOM[b[i]]}`;
+  const kicker = cat === 1 || cat === 3 ? `${KICKER_ORDINALS[i - groups]} кикер` : 'кикер';
+  return result('kicker', `${both} одинакового старшинства; решает ${kicker}: ${NOM[a[i]]} старше, чем ${NOM[b[i]]}`);
+}
+
+/** Текстовая версия сравнения для существующих экранов. */
+export function whyBeats(w, l) {
+  return compareHands(w, l).text;
 }
