@@ -344,6 +344,7 @@ h1 {
 .combo-desc, .combo-compare { margin: 0; font-size: 13.5px; color: #c3cbc4; }
 .combo-compare b { color: var(--ivory); }
 .guide-toolbar { position: sticky; top: 0; z-index: 3; background: var(--room-2); padding: 6px 0 12px; box-shadow: 0 8px 10px var(--room-2); }
+.guide-toolbar::before { content: ''; position: absolute; inset: -16px -16px 0; background: var(--room-2); z-index: -1; pointer-events: none; }
 .guide-tabs { display: flex; gap: 6px; margin-top: 12px; padding: 3px; border-radius: 12px; border: 1px solid var(--line); }
 .guide-tabs button { flex: 1; min-height: 42px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); font-weight: 600; }
 .guide-tabs button[aria-pressed="true"] { background: var(--felt); color: var(--ivory); box-shadow: 0 0 0 1px var(--brass-soft) inset; }
