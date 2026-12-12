@@ -1,47 +1,42 @@
-// Офлайн-кэш: приложение открывается без интернета после первого запуска.
-const CACHE = 'kt-v11';
+// Одна сборка — один полный набор ресурсов. При изменении сборки меняем версию кэша.
+const SCOPE = new URL(self.registration.scope);
+const CACHE = `poker-trainer:${SCOPE.href}:v12`;
 const ASSETS = [
-  './', 'index.html', 'css/style.css?v=20261212-phase5', 'manifest.webmanifest',
-  'js/app.js?v=20261212-phase5', 'js/evaluator.js', 'js/cards.js',
+  './', 'index.html', 'css/style.css?v=20261212-phase6', 'manifest.webmanifest',
+  'js/app.js?v=20261212-phase6', 'js/evaluator.js', 'js/cards.js',
   'js/training.js?v=20261212-phase4', 'js/training-topics.js?v=20261212-phase4',
   'js/training-view.js?v=20261212-phase4',
   'js/guide.js?v=20261212-phase2', 'js/guide-view.js?v=20261212-phase3',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
 ];
+const ASSET_URLS = ASSETS.map((path) => new URL(path, SCOPE).href);
+const KNOWN_URLS = new Set(ASSET_URLS);
+const INDEX_URL = new URL('index.html', SCOPE);
 
 self.addEventListener('install', (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  // addAll завершает установку только целиком; сбой оставляет прежний worker активным.
+  const requests = ASSET_URLS.map((url) => new Request(url, { cache: 'reload' }));
+  e.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(requests)));
 });
 
-self.addEventListener('activate', (e) => {
-  e.waitUntil(
-    caches.keys().then((keys) => Promise.all(keys.filter((k) => k !== CACHE).map((k) => caches.delete(k))))
-      .then(() => self.clients.claim()),
-  );
-});
+// Не перехватываем старые открытые страницы и не удаляем старые или чужие кэши.
+// Новая сборка вступит в работу после закрытия всех страниц прежней версии.
 
-// Сначала сеть (чтобы обновления приходили сразу). Если сеть молчит дольше 2,5 с или её нет — берём из кэша.
 self.addEventListener('fetch', (e) => {
   const req = e.request;
-  if (req.method !== 'GET') return;
+  if (req.method !== 'GET' || req.headers.has('authorization') || req.cache === 'no-store') return;
   const url = new URL(req.url);
-  const cacheable = url.origin === location.origin || url.hostname.endsWith('fonts.googleapis.com') || url.hostname.endsWith('fonts.gstatic.com');
-  if (!cacheable) return;
+  if (url.origin !== SCOPE.origin) return;
+
+  // Только два адреса оболочки; другие страницы, включая тестовые, идут в сеть.
+  const navigation = req.mode === 'navigate'
+    && (url.pathname === SCOPE.pathname || url.pathname === INDEX_URL.pathname);
+  const key = navigation ? INDEX_URL.href : KNOWN_URLS.has(url.href) ? url.href : null;
+  if (!key) return;
+
   e.respondWith((async () => {
-    const net = fetch(req).then((res) => {
-      if (res.ok || res.type === 'opaque') {
-        const copy = res.clone();
-        caches.open(CACHE).then((c) => c.put(req, copy));
-      }
-      return res;
-    });
-    const cached = await caches.match(req, { ignoreSearch: true });
-    if (!cached) {
-      try { return await net; } catch {
-        return (req.mode === 'navigate' && (await caches.match('index.html'))) || Response.error();
-      }
-    }
-    const slow = new Promise((resolve) => setTimeout(() => resolve(cached), 2500));
-    return Promise.race([net.catch(() => cached), slow]);
+    const cache = await caches.open(CACHE);
+    // Query — часть версии. Не дополняем старый набор одиночным файлом из новой сборки.
+    return (await cache.match(key)) || Response.error();
   })());
 });
