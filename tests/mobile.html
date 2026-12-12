@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Проверка размеров тренажёра</title>
+  <style>
+    body { margin: 0; padding: 16px; background: #eef1f3; color: #17212b; font: 14px/1.45 system-ui, sans-serif; }
+    h1 { margin: 0 0 8px; font-size: 20px; }
+    p { margin: 8px 0; }
+    .note { max-width: 85ch; }
+    .controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 12px 0; }
+    button { min-height: 44px; padding: 8px 12px; border: 1px solid #87939e; border-radius: 6px; background: white; color: inherit; font: inherit; cursor: pointer; }
+    button[aria-pressed="true"] { background: #193329; color: white; border-color: #193329; }
+    button:focus-visible { outline: 3px solid #2369bd; outline-offset: 2px; }
+    #qa-size { font-weight: 700; }
+    #qa-ready { font-weight: 600; }
+    #qa-report { margin: 12px 0; padding: 10px 12px; background: white; border: 1px solid #bac3cb; border-radius: 6px; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
+    .preview-scroll { max-width: 100%; max-height: calc(100vh - 230px); max-height: calc(100dvh - 230px); min-height: 240px; overflow: auto; border: 1px solid #87939e; background: #cbd2d7; }
+    .preview-frame { display: inline-block; vertical-align: top; background: #0c1412; }
+    iframe { display: block; border: 0; max-width: none; background: #0c1412; }
+  </style>
+</head>
+<body>
+  <h1>CSS-размер окна, не реальный телефон</h1>
+  <p class="note">Служебная проверка настоящего приложения. Размер меняется без перезагрузки и масштабирования. Она не воспроизводит вырез экрана, мобильный браузер, системное увеличение текста или работу без сети.</p>
+  <div class="controls" role="group" aria-label="Размер проверочного окна">
+    <button type="button" data-width="320" data-height="568" aria-pressed="true">320 × 568</button>
+    <button type="button" data-width="360" data-height="640" aria-pressed="false">360 × 640</button>
+    <button type="button" data-width="393" data-height="851" aria-pressed="false">393 × 851</button>
+    <button type="button" data-width="412" data-height="915" aria-pressed="false">412 × 915</button>
+    <button type="button" data-width="768" data-height="1024" aria-pressed="false">768 × 1024</button>
+    <button type="button" data-width="568" data-height="320" aria-pressed="false">568 × 320</button>
+    <button type="button" id="qa-check">Проверить границы</button>
+  </div>
+  <p>Размер: <output id="qa-size">320 × 568 CSS px</output>. Большое окно можно прокрутить в рамке.</p>
+  <p id="qa-ready" role="status" aria-live="polite" data-state="loading">Загрузка приложения…</p>
+  <pre id="qa-report" role="status" aria-live="polite">Открой нужный экран приложения и нажми «Проверить границы».</pre>
+  <div class="preview-scroll">
+    <div class="preview-frame">
+      <iframe id="qa-frame" src="../index.html" width="320" height="568" title="Тренажёр в проверочном окне" aria-label="Тренажёр в проверочном окне"></iframe>
+    </div>
+  </div>
+  <script>
+    const frame = document.getElementById('qa-frame');
+    const size = document.getElementById('qa-size');
+    const ready = document.getElementById('qa-ready');
+    const report = document.getElementById('qa-report');
+    const presets = [...document.querySelectorAll('[data-width][data-height]')];
+    const tolerance = 1;
+
+    function showReadiness() {
+      try {
+        const doc = frame.contentDocument;
+        const loaded = !!doc?.querySelector('.tv-view');
+        ready.dataset.state = loaded ? 'ready' : 'error';
+        ready.textContent = loaded
+          ? `Готово: приложение загружено, окно ${frame.width} × ${frame.height} CSS px.`
+          : 'Пример не появился. Проверь загрузку приложения.';
+      } catch {
+        ready.dataset.state = 'error';
+        ready.textContent = 'Приложение недоступно для проверки. Страница должна открываться с того же сайта.';
+      }
+    }
+
+    frame.addEventListener('load', async () => {
+      try { await frame.contentDocument?.fonts?.ready; } catch { /* Готовность приложения проверяем отдельно. */ }
+      showReadiness();
+    });
+
+    for (const button of presets) {
+      button.addEventListener('click', () => {
+        frame.width = button.dataset.width;
+        frame.height = button.dataset.height;
+        size.textContent = `${frame.width} × ${frame.height} CSS px`;
+        for (const preset of presets) preset.setAttribute('aria-pressed', String(preset === button));
+        report.textContent = 'Размер изменён без перезагрузки. Нажми «Проверить границы» для нового измерения.';
+        requestAnimationFrame(showReadiness);
+      });
+    }
+
+    function inside(rect, bounds) {
+      return rect.width > 0 && rect.height > 0
+        && rect.left >= bounds.left - tolerance && rect.right <= bounds.right + tolerance
+        && rect.top >= bounds.top - tolerance && rect.bottom <= bounds.bottom + tolerance;
+    }
+
+    document.getElementById('qa-check').addEventListener('click', () => {
+      try {
+        const doc = frame.contentDocument;
+        if (!doc?.querySelector('.tv-view')) {
+          report.textContent = 'Приложение ещё не готово к измерению.';
+          return;
+        }
+        const root = doc.documentElement;
+        const width = root.clientWidth, height = root.clientHeight;
+        const viewport = { left: 0, top: 0, right: width, bottom: height };
+        const scrollWidth = Math.max(root.scrollWidth, doc.body.scrollWidth);
+        const lines = [
+          `Окно приложения: ${width} × ${height} CSS px; задано ${frame.width} × ${frame.height}.`,
+          `Документ: scrollWidth ${scrollWidth} / clientWidth ${width} — ${scrollWidth <= width + tolerance ? 'без горизонтального переполнения' : 'есть горизонтальное переполнение'}.`,
+        ];
+        const footer = doc.querySelector('.study-footer');
+        const modalOpen = !!doc.querySelector('#combos:not([hidden]), #training-settings:not([hidden])');
+        lines.push(`Footer с кнопкой «Дальше»: ${footer && inside(footer.getBoundingClientRect(), viewport) ? 'целиком в границах iframe' : 'не помещается в границах iframe'}${modalOpen ? '; сейчас под открытой панелью' : ''}.`);
+
+        const sheet = doc.getElementById('combos');
+        const panel = doc.getElementById('guide-hands');
+        if (sheet && !sheet.hidden && panel && !panel.hidden) {
+          const rect = panel.getBoundingClientRect();
+          const visible = {
+            left: Math.max(0, rect.left), top: Math.max(0, rect.top),
+            right: Math.min(width, rect.right), bottom: Math.min(height, rect.bottom),
+          };
+          const rows = [...doc.querySelectorAll('#combo-list .combo-item')];
+          const cards = [...doc.querySelectorAll('#combo-list .card')];
+          const allInside = rows.length === 10 && cards.length === 50
+            && [...rows, ...cards].every((el) => inside(el.getBoundingClientRect(), visible));
+          const vertical = panel.scrollHeight > panel.clientHeight + tolerance;
+          const horizontal = panel.scrollWidth > panel.clientWidth + tolerance;
+          const atStart = Math.abs(panel.scrollTop) <= tolerance && Math.abs(panel.scrollLeft) <= tolerance;
+          lines.push(`Список шпаргалки: ${rows.length} строк, ${cards.length} карт.`);
+          lines.push(`Все 10 строк и 50 карт видны без прокрутки: ${allInside && !vertical && !horizontal && atStart ? 'да' : 'нет'}.`);
+          lines.push(`Прокрутка списка: вертикальная ${vertical ? 'нужна' : 'не нужна'}, горизонтальная ${horizontal ? 'нужна' : 'не нужна'}; scrollHeight ${panel.scrollHeight} / clientHeight ${panel.clientHeight}.`);
+        } else {
+          lines.push('Для проверки 10 строк открой шпаргалку и вкладку «Комбинации».');
+        }
+        report.textContent = lines.join('\n');
+      } catch {
+        report.textContent = 'Не удалось прочитать границы приложения. Проверь, что iframe загружен с того же сайта.';
+      }
+    });
+  </script>
+</body>
+</html>
