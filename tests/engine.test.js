@@ -90,8 +90,7 @@ test('тренер даёт совет и оценивает ход', () => {
   assert.equal(gr.grade, 'good');
 });
 
-import { rigTable, dealTrainingSet } from '../js/rig.js';
-import { evaluate, category } from '../js/evaluator.js';
+import { rigTable } from '../js/rig.js';
 import { equityKnown } from '../js/equity.js';
 
 test('подкрутка стола: колода целая, борд совпадает с задуманным', () => {
@@ -107,17 +106,6 @@ test('подкрутка стола: колода целая, борд совп�
     while (g.phase === 'runout') g.runoutStep();
     assert.deepEqual(g.board, board);
   }
-});
-
-test('тренировочная раздача: у большинства комбинация с участием руки', () => {
-  const rng = makeRng(3);
-  let withCombo = 0, total = 0;
-  for (let h = 0; h < 200; h++) {
-    const { board, holes } = dealTrainingSet(4, rng);
-    assert.equal(new Set([...board, ...holes.flat()]).size, 13);
-    for (const hole of holes) { total++; if (category(evaluate(hole.concat(board))) > category(evaluate(board))) withCombo++; }
-  }
-  assert.ok(withCombo / total > 0.8, `комбинаций слишком мало: ${withCombo}/${total}`);
 });
 
 test('эквити с известными картами', () => {

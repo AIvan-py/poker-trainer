@@ -41,8 +41,8 @@ function shuffle(rng) {
   return deck;
 }
 
-/** Раздача для тренировки: борд и руки n игроков, у большинства собрана комбинация именно с участием руки. */
-export function dealTrainingSet(n, rng) {
+/** Подбор карт только для прежнего игрового режима «Чаще комбинации». Учебные темы — в training.js. */
+function dealBoostedSet(n, rng) {
   const deck = shuffle(rng);
   const board = deck.slice(0, 5);
   const boardCat = category(evaluate(board));
@@ -71,7 +71,7 @@ export function dealTrainingSet(n, rng) {
 
 /** Перекладывает карты уже розданной раздачи так, чтобы у всех за столом чаще были комбинации. */
 export function rigTable(game, rng) {
-  const { board, holes } = dealTrainingSet(game.n, rng);
+  const { board, holes } = dealBoostedSet(game.n, rng);
   game.players.forEach((p, i) => { p.hole = holes[i]; });
   const used = new Set([...board, ...holes.flat()]);
   const rest = shuffle(rng).filter((c) => !used.has(c));

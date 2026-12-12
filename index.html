@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&family=Playfair+Display:wght@700;800&family=Unbounded:wght@500;700&display=swap">
-<link rel="stylesheet" href="css/style.css?v=20261212-phase2">
+  <link rel="stylesheet" href="css/style.css?v=20261212-phase3">
 </head>
 <body>
 <div id="app">
@@ -81,7 +81,7 @@
         <button type="button" class="btn-primary" id="btn-play">Сесть за стол</button>
         <button type="button" class="btn-train" id="btn-train">
           <b>Тренировка комбинаций</b>
-          <span>Карты всех открыты, у большинства что-то собрано. Угадай, у кого лучшая рука, и смотри разбор.</span>
+          <span>Учебные темы по кругу: комбинации, сравнения и редкие случаи. Выбери всех победителей или сразу открой разбор.</span>
         </button>
       </div>
 
@@ -199,22 +199,30 @@
   <div class="sheet-backdrop" id="combos-backdrop" hidden></div>
   <div class="sheet combos" id="combos" role="dialog" aria-modal="true" aria-labelledby="combos-title" hidden>
     <div class="guide-toolbar">
-      <div class="sheet-head"><h2 id="combos-title">Шпаргалка</h2><button type="button" class="icon-btn" data-close="combos" aria-label="Закрыть шпаргалку">✕</button></div>
+      <div class="sheet-head"><button type="button" class="icon-btn" id="guide-back" data-guide-back aria-label="К списку всех комбинаций" hidden>‹</button><h2 id="combos-title">Шпаргалка</h2><button type="button" class="icon-btn" data-close="combos" aria-label="Закрыть шпаргалку">✕</button></div>
       <div class="guide-tabs" role="group" aria-label="Раздел шпаргалки">
         <button type="button" data-guide-tab="hands" aria-pressed="true" aria-controls="guide-hands">Комбинации</button>
         <button type="button" data-guide-tab="draws" aria-pressed="false" aria-controls="guide-draws">Дро</button>
+        <button type="button" data-guide-tab="rules" aria-pressed="false" aria-controls="guide-rules">Правила</button>
       </div>
     </div>
-    <div id="guide-hands">
-      <p class="sheet-sub">От сильной к слабой. Сравниваются лучшие пять карт из семи: можно использовать две, одну или ни одной карты из руки. Масти не имеют старшинства. При одинаковой комбинации и равных пяти рангах — ничья.</p>
+    <div class="guide-panel" id="guide-hands">
+      <p class="guide-compact-hint">От сильной к слабой. Нажми на комбинацию.</p>
       <ol class="combo-list" id="combo-list"></ol>
     </div>
-    <div id="guide-draws" hidden>
+    <div class="guide-panel" id="guide-detail" hidden></div>
+    <div class="guide-panel" id="guide-draws" hidden>
       <p class="guide-intro"><b>Дро — возможность собрать комбинацию будущими картами.</b> Оно не занимает место в рейтинге готовых рук. На ривере новых карт уже не будет.</p>
       <p class="sheet-sub">Подходящая карта завершает комбинацию, но не гарантирует победу: соперник может собрать более сильную руку.</p>
       <ul class="draw-list" id="draw-list"></ul>
     </div>
-    <div id="guide-sources"></div>
+    <div class="guide-panel" id="guide-rules" hidden>
+      <h3>Лучшие пять из семи</h3>
+      <p>Можно использовать две, одну или ни одной карты из руки. Важно, какая пятёрка получается самой сильной.</p>
+      <p>Масти не имеют старшинства. При одинаковой комбинации и равных пяти рангах — ничья. Шестая и седьмая карты не сравниваются.</p>
+      <p>Туз бывает старшим в 10–J–Q–K–A или младшим в A–2–3–4–5. Переход через туз, например Q–K–A–2–3, не образует стрит.</p>
+      <div id="guide-sources"></div>
+    </div>
   </div>
 
   <!-- Объяснение тренера -->
@@ -228,7 +236,7 @@
     <ol class="log-list" id="log-list"></ol>
   </div>
 </div>
-<script type="module" src="js/app.js?v=20261212-phase2"></script>
+  <script type="module" src="js/app.js?v=20261212-phase3"></script>
 <!--artifact-end-->
 </body>
 </html>

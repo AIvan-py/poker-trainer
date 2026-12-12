@@ -64,15 +64,26 @@ export function renderComboGuide(cardHTML, currentName = null, fromReview = fals
   return COMBINATIONS.map((combo, i) => {
     const selected = combo.name === currentName;
     return `<li class="combo-item${selected ? ' current' : ''}" id="guide-${esc(combo.id)}">
-      <h3 class="combo-name"><span class="combo-order">${i + 1}</span>${esc(combo.name)}${selected ? `<small>${fromReview ? 'из разбора' : 'у тебя сейчас'}</small>` : ''}</h3>
-      <div class="combo-cards">${parseCards(combo.cards).map((c) => cardHTML(c)).join('')}</div>
-      <p class="combo-desc">${esc(combo.rule)}</p>
-      <p class="combo-compare"><b>Как сравнивать:</b> ${esc(combo.compare)}</p>
-      <details class="guide-details"><summary>Примеры и особые случаи · ${combo.examples.length}</summary>
-        <p class="guide-note">Золотая рамка — карта из руки. Приглушённые карты не входят в выбранную пятёрку. Синяя метка — решающее отличие.</p>
-        ${combo.examples.map((example) => exampleHTML(example, cardHTML)).join('')}
-      </details></li>`;
+      <button type="button" class="combo-summary" data-guide-detail="${esc(combo.id)}" aria-label="${esc(combo.name)} — правило и примеры${selected ? `, ${fromReview ? 'из разбора' : 'у тебя сейчас'}` : ''}">
+        <span class="combo-order">${i + 1}</span><span class="combo-name">${esc(combo.name)}</span>
+        <span class="combo-cards">${parseCards(combo.cards).map((c) => cardHTML(c)).join('')}</span>
+      </button></li>`;
   }).join('');
+}
+
+/** Подробности открываются отдельно: основной список всегда остаётся коротким. */
+export function renderComboDetail(cardHTML, idOrName) {
+  const combo = COMBINATIONS.find((item) => item.id === idOrName || item.name === idOrName);
+  if (!combo) return '';
+  return `<article class="combo-detail" data-guide-id="${esc(combo.id)}">
+    <h3 id="guide-detail-title" tabindex="-1">${esc(combo.name)}</h3>
+    <div class="combo-cards">${parseCards(combo.cards).map((c) => cardHTML(c)).join('')}</div>
+    <p class="combo-desc">${esc(combo.rule)}</p>
+    <p class="combo-compare"><b>Как сравнивать:</b> ${esc(combo.compare)}</p>
+    <details class="guide-details"><summary>Примеры и особые случаи · ${combo.examples.length}</summary>
+      <p class="guide-note">Золотая рамка — карта из руки. Приглушённые карты не входят в выбранную пятёрку. Синяя метка — решающее отличие.</p>
+      ${combo.examples.map((example) => exampleHTML(example, cardHTML)).join('')}
+    </details></article>`;
 }
 
 export function renderDrawGuide(cardHTML) {

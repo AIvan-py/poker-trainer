@@ -5,10 +5,11 @@ import { advise, grade, actionLabel } from './coach.js';
 import { rankOf, suitOf, rankLabel, SUIT_SYMBOLS, SUITS, prettyCard } from './cards.js';
 import { analyze, drawText } from './handinfo.js';
 import { handPct, POSITION_INFO } from './preflop.js';
-import { evaluate, shortName, rankName, comboCards, explainHand, handGroups, compareHands, whyBeats } from './evaluator.js';
+import { evaluate, shortName, rankName, comboCards, explainHand, handGroups, compareHands } from './evaluator.js';
 import { equity, equityKnown } from './equity.js';
-import { rigTable, dealTrainingSet } from './rig.js';
-import { renderComboGuide, renderDrawGuide, renderGuideSources } from './guide-view.js?v=20261212-phase2';
+import { rigTable } from './rig.js?v=20261212-phase3';
+import { createTrainingState, nextTrainingDeal, getTrainingProgress } from './training.js?v=20261212-phase3';
+import { renderComboGuide, renderComboDetail, renderDrawGuide, renderGuideSources } from './guide-view.js?v=20261212-phase3';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -60,7 +61,9 @@ const COACH_HINT = {
 
 let game = null;
 let meta = [];
-let train = null; // тренировка комбинаций: { players, board, winners, picked }
+let train = null;
+// Прогресс просмотра учебных тем хранится отдельно от прежней игровой статистики.
+let trainingState = createTrainingState(store.get('training:v1', null));
 const ui = {
   advice: null, open: false, asked: false, feedback: null, review: [],
   raiseTo: 0, timer: null, dealtBoard: 0, newDeal: false, revealAll: false,
@@ -97,8 +100,7 @@ function openSheet(id, focus = null) {
   $(`#${id}`).hidden = false;
   $(`#${id}-backdrop`).hidden = false;
   if (id === 'combos') {
-    $('#combos [data-close]')?.focus({ preventScroll: true });
-    if (focus) $('#combo-list .current')?.scrollIntoView({ block: 'start' });
+    ((focus && $('#guide-detail-title')) || $('#combos [data-close]'))?.focus({ preventScroll: true });
   }
 }
 function closeSheet(id) {
@@ -161,66 +163,100 @@ function tableBots() {
 function startTraining() {
   const bots = tableBots();
   meta = [{ color: '#ebe7db' }, ...bots];
-  train = { active: true, players: [{ name: 'Ты' }, ...bots.map((b) => ({ name: b.name }))], board: [], winners: [], picked: null, no: 0 };
+  train = { active: true, players: [{ name: 'Ты' }, ...bots.map((b) => ({ name: b.name }))], no: 0 };
   nextTraining();
 }
 
 function nextTraining() {
-  const { board, holes } = dealTrainingSet(train.players.length, Math.random);
+  if (!train?.active || (train.pendingState && !train.resolved)) return;
+  const { deal, state } = nextTrainingDeal(train.players.length, trainingState, Math.random);
+  const { board, holes, scores, winners } = deal;
   train.players.forEach((p, i) => { p.hole = holes[i]; });
-  train.board = board;
-  const scores = train.players.map((p) => evaluate(p.hole.concat(board)));
-  const best = Math.max(...scores);
-  train.winners = scores.map((sc, i) => (sc === best ? i : -1)).filter((i) => i >= 0);
-  train.scores = scores;
-  train.picked = null;
+  Object.assign(train, { board, scores, winners, topic: deal, pendingState: state, selected: [], resolved: false, outcome: null });
   train.no++;
   showScreen('train');
 }
 
 function renderTrain() {
   if (!train) return;
-  $('#train-score').textContent = stats.tq ? `верно ${stats.tr} из ${stats.tq}` : '';
+  const savedProgress = getTrainingProgress(trainingState);
+  const pendingProgress = getTrainingProgress(train.pendingState);
+  const progress = pendingProgress.cycle > savedProgress.cycle
+    ? { ...savedProgress, cycle: pendingProgress.cycle, seen: 0 }
+    : savedProgress;
+  $('#train-score').textContent = `Темы ${progress.seen}/${progress.total}`;
+  $('#train-score').title = `Круг ${progress.cycle}. Всего просмотрено примеров: ${progress.totalSeen}`;
   const order = train.players.map((_, i) => i);
   $('#train-body').innerHTML = `
+    <p class="tq-hint">Круг ${progress.cycle} · просмотрено ${progress.seen} из ${progress.total} тем. Тема засчитывается после открытия разбора.</p>
     <div><div class="section-label">На столе</div><div class="rv-board">${train.board.map((c) => cardHTML(c)).join('')}</div></div>
-    <p class="tq-prompt">У кого лучшая рука? Нажми на игрока.</p>
+    <p class="tq-prompt">${train.resolved ? 'Этот пример уже разобран.' : 'У кого лучшая рука? Выбери всех победителей.'}</p>
     <div class="tq-list">${order.map((i) => {
       const p = train.players[i];
-      return `<button type="button" class="tq" data-pick="${i}">
+      const selected = train.selected.includes(i);
+      return `<button type="button" class="tq" data-pick="${i}" aria-pressed="${selected}"${train.resolved ? ' disabled' : ''}>
         <span class="avatar" style="--c:${meta[i].color}">${i === 0 ? 'Я' : esc(p.name[0])}</span>
         <b>${esc(p.name)}</b>
         <span class="tq-cards">${p.hole.map((c) => cardHTML(c)).join('')}</span>
+        <span class="tq-selected" aria-hidden="true">${selected ? '✓' : ''}</span>
       </button>`;
     }).join('')}</div>
+    <div class="tq-actions">${train.resolved
+      ? '<button type="button" class="btn-primary" id="train-reveal">Вернуться к разбору</button>'
+      : `<button type="button" class="btn-primary" id="train-check"${train.selected.length ? '' : ' disabled'}>Проверить выбор</button>
+         <button type="button" class="btn-ghost" id="train-reveal">Показать разбор без ответа</button>`}</div>
     <p class="tq-hint">Каждый собирает лучшие 5 карт из своих 2 и 5 на столе. Шпаргалка — по кнопке «Комбинации» сверху.</p>`;
 }
 
 function pickTrain(i) {
-  if (!train || train.picked !== null) return;
-  train.picked = i;
-  stats.tq++;
-  if (train.winners.includes(i)) stats.tr++;
-  store.set('stats', stats);
+  if (!train?.active || train.resolved || !Number.isInteger(i) || i < 0 || i >= train.players.length) return;
+  train.selected = train.selected.includes(i) ? train.selected.filter((id) => id !== i) : [...train.selected, i];
+  renderTrain();
+  $(`#train-body [data-pick="${i}"]`)?.focus({ preventScroll: true });
+}
+
+function checkTraining() {
+  if (!train?.active || train.resolved || !train.selected.length) return;
+  const right = train.selected.length === train.winners.length && train.selected.every((i) => train.winners.includes(i));
+  train.outcome = right ? 'correct' : 'incorrect';
+  revealTraining();
+}
+
+function revealTraining() {
+  if (!train?.active) return;
+  if (!train.resolved) {
+    train.outcome ??= 'viewed';
+    train.resolved = true;
+    trainingState = train.pendingState;
+    store.set('training:v1', trainingState);
+  }
   showScreen('review');
 }
 
 function renderTrainReview() {
-  const right = train.winners.includes(train.picked);
+  if (!train?.resolved) return showScreen('train');
+  const progress = getTrainingProgress(trainingState);
   const entries = train.players.map((p, i) => ({ id: i, score: train.scores[i], won: train.winners.includes(i) }));
   const w = train.winners[0];
   const wEx = explainHand(train.players[w].hole, train.board);
-  const pEx = explainHand(train.players[train.picked].hole, train.board);
   const wName = train.winners.map((i) => (i === 0 ? 'тебя' : meta[i].gen)).join(' и ');
   const result = train.winners.length > 1
     ? `Ничья: у ${esc(wName)} одинаковая лучшая рука — ${esc(wEx.name.toLowerCase())}`
     : `Лучшая рука у ${esc(wName)}: ${esc(wEx.name.toLowerCase())}`;
-  const verdict = right
-    ? `<div class="verdict right">Верно! ${result}</div>`
-    : `<div class="verdict wrong">Не угадал. ${result}
-        <small>${esc(train.picked === 0 ? 'У тебя' : `У ${meta[train.picked].gen}`)}: ${esc(pEx.name.toLowerCase())}. ${esc(whyBeats(wEx, pEx))}.</small></div>`;
+  const selectedNames = train.selected.map((i) => i === 0 ? 'Ты' : train.players[i].name).join(', ');
+  const verdict = train.outcome === 'viewed'
+    ? `<div class="verdict viewed">${result}<small>Просмотр примера — без оценки ответа.</small></div>`
+    : train.outcome === 'correct'
+      ? `<div class="verdict right">Выбор верный. ${result}</div>`
+      : `<div class="verdict wrong">Выбор неполный или неверный. ${result}
+          <small>Твой выбор: ${esc(selectedNames)}.${train.winners.length > 1 ? ' При ничьей нужно выбрать всех победителей.' : ''}</small></div>`;
   $('#review-title').textContent = `Тренировка · ${train.no}`;
-  $('#review-body').innerHTML = `${verdict}
+  $('#review-body').innerHTML = `
+    <section class="training-topic">
+      <div class="section-label">Круг ${progress.cycle} · просмотрено ${progress.seen} из ${progress.total} тем</div>
+      <h3>${esc(train.topic.title)}</h3><p>${esc(train.topic.description)}</p>
+    </section>
+    ${verdict}
     <div><div class="section-label">На столе</div><div class="rv-board">${train.board.map((c) => cardHTML(c)).join('')}</div></div>
     <div><div class="section-label">Кто с чем</div>
       ${reviewLegendHTML()}
@@ -819,6 +855,7 @@ function recordHand() {
 }
 
 /* ---------- Листы ---------- */
+let guideDetailId = null;
 function renderCombos(focus = null) {
   let currentName = focus;
   if (!focus && game && current === 'table' && game.phase !== 'done' && !game.players[0].folded) {
@@ -828,15 +865,27 @@ function renderCombos(focus = null) {
   $('#combo-list').innerHTML = renderComboGuide(cardHTML, currentName, !!focus);
   $('#draw-list').innerHTML = renderDrawGuide(cardHTML);
   $('#guide-sources').innerHTML = renderGuideSources();
+  $('#guide-detail').innerHTML = '';
+  guideDetailId = null;
   setGuideTab('hands');
+  if (focus) openGuideDetail(focus, false);
 }
 
 function setGuideTab(tab) {
-  if (tab !== 'hands' && tab !== 'draws') return;
-  $('#guide-hands').hidden = tab !== 'hands';
-  $('#guide-draws').hidden = tab !== 'draws';
-  for (const button of $$('[data-guide-tab]')) button.setAttribute('aria-pressed', String(button.dataset.guideTab === tab));
-  $('#combos').scrollTop = 0;
+  if (!['hands', 'draws', 'rules', 'detail'].includes(tab)) return;
+  for (const name of ['hands', 'draws', 'rules', 'detail']) $(`#guide-${name}`).hidden = tab !== name;
+  $('#guide-back').hidden = tab !== 'detail';
+  for (const button of $$('[data-guide-tab]')) button.setAttribute('aria-pressed', String(button.dataset.guideTab === (tab === 'detail' ? 'hands' : tab)));
+  $(`#guide-${tab}`).scrollTop = 0;
+}
+
+function openGuideDetail(idOrName, focus = true) {
+  const html = renderComboDetail(cardHTML, idOrName);
+  if (!html) return;
+  $('#guide-detail').innerHTML = html;
+  guideDetailId = $('#guide-detail [data-guide-id]').dataset.guideId;
+  setGuideTab('detail');
+  if (focus) $('#guide-detail-title').focus({ preventScroll: true });
 }
 
 function renderLog() {
@@ -855,17 +904,25 @@ function renderStats() {
   const pct = (x) => (total ? Math.round((x / total) * 100) : 0);
   const bb = Math.round(stats.net / 20);
   const body = $('#stats-body');
+  const progress = getTrainingProgress(trainingState);
+  const learning = `<section class="training-topic">
+    <div class="section-label">Учебные темы · круг ${progress.cycle}</div>
+    <h3>Просмотрено ${progress.seen} из ${progress.total} тем</h3>
+    <p>Всего разобрано примеров: ${fmt(progress.totalSeen)}. Это прогресс просмотра, а не процент правильных ответов.</p>
+    <button type="button" class="btn-ghost" id="train-continue">Продолжить тренировку</button>
+  </section>`;
   if (!stats.hands && !stats.tq) {
-    body.innerHTML = '<p class="empty-note">Здесь появится статистика после первых раздач: сколько ты выиграл, насколько точны твои решения и какие ошибки повторяются.</p><button type="button" class="btn-primary" data-open="table-new">Сыграть первую раздачу</button>';
+    body.innerHTML = learning;
     return;
   }
-  body.innerHTML = `
+  body.innerHTML = `${learning}
+    <div class="section-label">Игра и прежняя тренировка</div>
     <div class="stats-grid">
       <div class="stat"><b>${fmt(stats.hands)}</b><span>раздач сыграно</span></div>
       <div class="stat"><b>${fmt(stats.won)}</b><span>раздач выиграно: ${fmt(stats.wonSd)} на вскрытии, ${fmt(stats.wonFold)} без него</span></div>
       <div class="stat"><b>${bb > 0 ? '+' : ''}${fmt(bb)} ББ</b><span>итог в больших блайндах</span></div>
       <div class="stat"><b>${pct(stats.good)}%</b><span>решений совпало с тренером</span></div>
-      <div class="stat"><b>${stats.tq ? Math.round((stats.tr / stats.tq) * 100) : 0}%</b><span>тренировка: верно ${fmt(stats.tr)} из ${fmt(stats.tq)}</span></div>
+      <div class="stat"><b>${stats.tq ? Math.round((stats.tr / stats.tq) * 100) : 0}%</b><span>прежняя тренировка: верно ${fmt(stats.tr)} из ${fmt(stats.tq)}; до учебных тем</span></div>
     </div>
     <div class="section-label">Качество решений · ${fmt(total)}</div>
     <div class="bar" role="img" aria-label="Хорошо ${pct(stats.good)}%, допустимо ${pct(stats.ok)}%, ошибки ${pct(stats.bad)}%">
@@ -894,6 +951,12 @@ function toast(text) {
 document.addEventListener('click', (e) => {
   const t = e.target.closest('button, [data-seat], [data-combo]');
   if (!t) return;
+  if (t.dataset.guideDetail) return openGuideDetail(t.dataset.guideDetail);
+  if (t.hasAttribute('data-guide-back')) {
+    setGuideTab('hands');
+    $(`#combo-list [data-guide-detail="${guideDetailId}"]`)?.focus({ preventScroll: true });
+    return;
+  }
   if (t.dataset.guideTab) return setGuideTab(t.dataset.guideTab);
   if (t.dataset.combo) return openSheet('combos', t.dataset.combo);
   if (t.dataset.pick !== undefined) return pickTrain(Number(t.dataset.pick));
@@ -947,7 +1010,10 @@ document.addEventListener('click', (e) => {
       renderCoach(); renderActions();
       return openSheet('explain');
     case 'next-hand': return train?.active ? nextTraining() : newHand();
-    case 'btn-train': return startTraining();
+    case 'btn-train':
+    case 'train-continue': return startTraining();
+    case 'train-check': return checkTraining();
+    case 'train-reveal': return revealTraining();
     case 'reveal': ui.revealAll = true; renderSeats(); return renderReview();
     case 'reset-stats':
       Object.assign(stats, { hands: 0, won: 0, wonSd: 0, wonFold: 0, net: 0, good: 0, ok: 0, bad: 0, mistakes: [], tq: 0, tr: 0 });
