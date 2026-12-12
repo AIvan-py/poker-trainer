@@ -1,9 +1,10 @@
 // Офлайн-кэш: приложение открывается без интернета после первого запуска.
-const CACHE = 'kt-v5';
+const CACHE = 'kt-v6';
 const ASSETS = [
   './', 'index.html', 'css/style.css', 'manifest.webmanifest',
   'js/app.js', 'js/engine.js', 'js/ai.js', 'js/coach.js', 'js/equity.js',
   'js/evaluator.js', 'js/handinfo.js', 'js/preflop.js', 'js/cards.js', 'js/rig.js',
+  'js/guide.js', 'js/guide-view.js',
   'icons/icon.svg', 'icons/icon-192.png', 'icons/icon-512.png', 'icons/icon-maskable-512.png',
 ];
 

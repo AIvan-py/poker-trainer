@@ -197,10 +197,24 @@
 
   <!-- Комбинации (поверх любого экрана) -->
   <div class="sheet-backdrop" id="combos-backdrop" hidden></div>
-  <div class="sheet combos" id="combos" hidden>
-    <div class="sheet-head"><h2>Комбинации</h2><button type="button" class="icon-btn" data-close="combos" aria-label="Закрыть">✕</button></div>
-    <p class="sheet-sub">От сильной к слабой. Справа — как часто такая рука собирается из 7 карт.</p>
-    <ol class="combo-list" id="combo-list"></ol>
+  <div class="sheet combos" id="combos" role="dialog" aria-modal="true" aria-labelledby="combos-title" hidden>
+    <div class="guide-toolbar">
+      <div class="sheet-head"><h2 id="combos-title">Шпаргалка</h2><button type="button" class="icon-btn" data-close="combos" aria-label="Закрыть шпаргалку">✕</button></div>
+      <div class="guide-tabs" role="group" aria-label="Раздел шпаргалки">
+        <button type="button" data-guide-tab="hands" aria-pressed="true" aria-controls="guide-hands">Комбинации</button>
+        <button type="button" data-guide-tab="draws" aria-pressed="false" aria-controls="guide-draws">Дро</button>
+      </div>
+    </div>
+    <div id="guide-hands">
+      <p class="sheet-sub">От сильной к слабой. Сравниваются лучшие пять карт из семи: можно использовать две, одну или ни одной карты из руки. Масти не имеют старшинства. При одинаковой комбинации и равных пяти рангах — ничья.</p>
+      <ol class="combo-list" id="combo-list"></ol>
+    </div>
+    <div id="guide-draws" hidden>
+      <p class="guide-intro"><b>Дро — возможность собрать комбинацию будущими картами.</b> Оно не занимает место в рейтинге готовых рук. На ривере новых карт уже не будет.</p>
+      <p class="sheet-sub">Подходящая карта завершает комбинацию, но не гарантирует победу: соперник может собрать более сильную руку.</p>
+      <ul class="draw-list" id="draw-list"></ul>
+    </div>
+    <div id="guide-sources"></div>
   </div>
 
   <!-- Объяснение тренера -->

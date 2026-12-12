@@ -334,14 +334,44 @@ h1 {
 .sheet-sub { color: var(--muted); font-size: 13px; margin: 6px 0 12px; }
 
 .combo-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; }
-.combo-list li { display: grid; grid-template-columns: 1fr auto; gap: 4px 12px; padding: 10px 0; border-bottom: 1px solid var(--line); }
-.combo-list li.current { background: rgba(201, 163, 91, 0.1); border-radius: 10px; padding-inline: 8px; margin-inline: -8px; }
-.combo-name { font-weight: 700; }
+.combo-item { display: flex; flex-direction: column; gap: 9px; padding: 18px 0; border-bottom: 1px solid var(--line); scroll-margin-top: 116px; }
+.combo-item.current { background: rgba(201, 163, 91, 0.1); border-radius: 10px; padding-inline: 8px; margin-inline: -8px; }
+.combo-name { display: flex; align-items: baseline; flex-wrap: wrap; gap: 5px 8px; margin: 0; font-size: 17px; font-weight: 700; }
 .combo-name small { font-weight: 400; color: var(--muted); margin-left: 6px; font-size: 12px; }
-.combo-freq { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; text-align: right; }
-.combo-cards { display: flex; gap: 3px; grid-column: 1 / -1; }
-.combo-cards .card { --cw: 30px; }
-.combo-desc { grid-column: 1 / -1; font-size: 13px; color: #c3cbc4; }
+.combo-order { color: var(--muted); font-size: 12px; font-weight: 400; min-width: 13px; }
+.combo-cards, .guide-cards { display: flex; gap: 5px; flex-wrap: wrap; }
+.combo-cards .card { --cw: 40px; }
+.combo-desc, .combo-compare { margin: 0; font-size: 13.5px; color: #c3cbc4; }
+.combo-compare b { color: var(--ivory); }
+.guide-toolbar { position: sticky; top: 0; z-index: 3; background: var(--room-2); padding: 6px 0 12px; box-shadow: 0 8px 10px var(--room-2); }
+.guide-tabs { display: flex; gap: 6px; margin-top: 12px; padding: 3px; border-radius: 12px; border: 1px solid var(--line); }
+.guide-tabs button { flex: 1; min-height: 42px; border: 0; border-radius: 9px; background: transparent; color: var(--muted); font-weight: 600; }
+.guide-tabs button[aria-pressed="true"] { background: var(--felt); color: var(--ivory); box-shadow: 0 0 0 1px var(--brass-soft) inset; }
+.guide-intro { margin: 12px 0; font-size: 14px; }
+.guide-details { font-size: 13px; }
+.guide-details > summary { cursor: pointer; min-height: 40px; padding: 9px 0; color: var(--brass); font-weight: 600; }
+.guide-details > summary:focus-visible { outline: 2px solid var(--brass); outline-offset: 2px; border-radius: 5px; }
+.guide-note { margin: 0; color: var(--muted); font-size: 12.5px; }
+.guide-example { display: flex; flex-direction: column; gap: 8px; border-top: 1px solid var(--line); margin-top: 12px; padding-top: 12px; }
+.guide-example h4 { margin: 0; font-size: 14px; color: var(--ivory); }
+.guide-example p, .draw-item p { margin: 0; }
+.guide-label { color: var(--muted); font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; }
+.guide-cards .card { --cw: 34px; }
+.guide-player { display: flex; flex-direction: column; gap: 7px; padding: 10px; background: var(--panel); border: 1px solid var(--line); border-radius: 12px; }
+.guide-player.guide-winner { border-color: rgba(92, 194, 131, 0.55); }
+.guide-player-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.guide-winner .guide-player-head b { color: var(--good); }
+.guide-result { font-weight: 700; }
+.guide-reason { color: var(--ivory); }
+.card.ace-low .r::after { content: '=1'; font-family: var(--f-body); font-size: 0.65em; color: #1869ad; }
+.draw-list { display: flex; flex-direction: column; padding: 0; margin: 0; list-style: none; }
+.draw-item { display: flex; flex-direction: column; gap: 10px; padding: 18px 0; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+.draw-item h3 { margin: 0; font-size: 17px; }
+.draw-needed b { color: var(--brass); }
+.draw-continuation { display: flex; flex-direction: column; gap: 7px; padding: 10px 0; }
+.guide-sources { margin-top: 12px; }
+.guide-sources ul { display: flex; flex-direction: column; gap: 10px; padding-left: 18px; }
+.guide-sources a { color: var(--brass); }
 
 .log-list { list-style: none; padding: 0; margin: 12px 0 0; display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
 .log-list .street-row { margin-top: 8px; font: 600 11px var(--f-body); letter-spacing: 0.1em; text-transform: uppercase; color: var(--brass); }
@@ -439,7 +469,7 @@ h1 {
 .pb-list { display: flex; flex-direction: column; gap: 12px; }
 .pb {
   display: flex; flex-direction: column; gap: 10px; padding: 12px; border-radius: 16px;
-  background: var(--panel); border: 1px solid var(--line); cursor: pointer;
+  background: var(--panel); border: 1px solid var(--line);
 }
 .pb.won { border-color: rgba(92, 194, 131, 0.55); box-shadow: 0 0 0 1px rgba(92, 194, 131, 0.25); }
 .pb:focus-visible { outline: 2px solid var(--brass); }
@@ -463,6 +493,7 @@ h1 {
 .card.decisive::after { content: ''; position: absolute; left: 8%; right: 8%; bottom: 1px; height: 4px; background: #1869ad; border-radius: 2px; box-shadow: 0 0 0 1px var(--ivory); }
 .pb-rule, .pb-why { margin: 0; font-size: 13.5px; color: #cfd6cf; }
 .pb-why { color: var(--ivory); font-weight: 600; }
+.pb-guide { align-self: flex-start; min-height: 40px; padding: 8px 0; background: none; border: 0; text-align: left; color: var(--brass); font-size: 13px; }
 .legend-mine { display: inline-flex; align-items: center; gap: 8px; font-size: 12.5px; color: var(--muted); }
 .legend-mine i { display: inline-block; width: 14px; height: 20px; border-radius: 3px; background: var(--ivory); box-shadow: 0 0 0 2px var(--brass); }
 .review-legend { display: flex; flex-direction: column; gap: 7px; margin-bottom: 10px; font-size: 12.5px; }

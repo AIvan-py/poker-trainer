@@ -2,12 +2,13 @@
 import { Game, STREET_NAMES } from './engine.js';
 import { decide, STYLES } from './ai.js';
 import { advise, grade, actionLabel } from './coach.js';
-import { rankOf, suitOf, rankLabel, SUIT_SYMBOLS, SUITS, parseCards, prettyCard } from './cards.js';
+import { rankOf, suitOf, rankLabel, SUIT_SYMBOLS, SUITS, prettyCard } from './cards.js';
 import { analyze, drawText } from './handinfo.js';
 import { handPct, POSITION_INFO } from './preflop.js';
 import { evaluate, shortName, rankName, comboCards, explainHand, handGroups, compareHands, whyBeats } from './evaluator.js';
 import { equity, equityKnown } from './equity.js';
 import { rigTable, dealTrainingSet } from './rig.js';
+import { renderComboGuide, renderDrawGuide, renderGuideSources } from './guide-view.js';
 
 const $ = (s) => document.querySelector(s);
 const $$ = (s) => [...document.querySelectorAll(s)];
@@ -73,11 +74,13 @@ function cardHTML(c, cls = '') {
   const s = suitOf(c);
   const red = s === 1 || s === 2 ? 'red' : '';
   const decisive = cls.split(' ').includes('decisive') ? ', решает сравнение' : '';
-  return `<div class="card ${red} s${SUITS[s]} ${cls}" role="img" aria-label="${prettyCard(c)}${decisive}"><span class="r">${rankLabel(rankOf(c))}</span><span class="ss">${SUIT_SYMBOLS[s]}</span><span class="s">${SUIT_SYMBOLS[s]}</span></div>`;
+  const aceLow = cls.split(' ').includes('ace-low') ? ', туз считается за единицу' : '';
+  return `<div class="card ${red} s${SUITS[s]} ${cls}" role="img" aria-label="${prettyCard(c)}${decisive}${aceLow}"><span class="r">${rankLabel(rankOf(c))}</span><span class="ss">${SUIT_SYMBOLS[s]}</span><span class="s">${SUIT_SYMBOLS[s]}</span></div>`;
 }
 
 /* ---------- Навигация ---------- */
 let current = 'home';
+let comboOpener = null;
 function showScreen(name) {
   current = name;
   for (const el of $$('.screen')) el.hidden = el.id !== `screen-${name}`;
@@ -88,16 +91,20 @@ function showScreen(name) {
 }
 
 function openSheet(id, focus = null) {
-  if (id === 'combos') renderCombos(focus);
+  if (id === 'combos') { comboOpener = document.activeElement; renderCombos(focus); }
   if (id === 'log') renderLog();
   if (id === 'explain' && !renderExplain()) return;
   $(`#${id}`).hidden = false;
   $(`#${id}-backdrop`).hidden = false;
-  if (id === 'combos' && focus) $('#combo-list .current')?.scrollIntoView({ block: 'center' });
+  if (id === 'combos') {
+    $('#combos [data-close]')?.focus({ preventScroll: true });
+    if (focus) $('#combo-list .current')?.scrollIntoView({ block: 'start' });
+  }
 }
 function closeSheet(id) {
   $(`#${id}`).hidden = true;
   $(`#${id}-backdrop`).hidden = true;
+  if (id === 'combos') comboOpener?.focus({ preventScroll: true });
 }
 
 /* ---------- Главный экран ---------- */
@@ -186,7 +193,7 @@ function renderTrain() {
         <span class="tq-cards">${p.hole.map((c) => cardHTML(c)).join('')}</span>
       </button>`;
     }).join('')}</div>
-    <p class="tq-hint">Каждый собирает лучшие 5 карт из своих 2 и 5 на столе. Подсказка: справочник комбинаций — по кнопке на главном экране.</p>`;
+    <p class="tq-hint">Каждый собирает лучшие 5 карт из своих 2 и 5 на столе. Шпаргалка — по кнопке «Комбинации» сверху.</p>`;
 }
 
 function pickTrain(i) {
@@ -395,7 +402,7 @@ function playerBlocks(entries, board, players = game.players) {
       : 'Все показанные руки равны по силе.');
     const resultLabel = !x.won ? '' : !isBest ? ' · часть банка'
       : tie ? ' · ничья' : ' · выиграл' + (x.id !== 0 && isF(x.id) ? 'а' : '');
-    return `<article class="pb ${x.won ? 'won' : ''}" data-combo="${esc(ex.short)}" role="button" tabindex="0" title="Открыть в справочнике">
+    return `<article class="pb ${x.won ? 'won' : ''}">
       <div class="pb-head">
         <span class="avatar" style="--c:${meta[x.id].color}">${x.id === 0 ? 'Я' : esc(p.name[0])}</span>
         <span class="pb-who"><b>${who}${resultLabel}</b><small>${x.id === 0 ? 'твои карты' : 'карты'} →</small></span>
@@ -407,6 +414,7 @@ function playerBlocks(entries, board, players = game.players) {
         <span class="grp-label">${esc(g.label)}</span></div>`).join('')}</div>
       <p class="pb-rule">${esc(cap(ex.rule))}; ${esc(fromHand)}.${groups.some((g) => g.note) ? ` ${esc(groups.find((g) => g.note).note)}.` : ''}</p>
       <p class="pb-why">${esc(why)}</p>
+      <button type="button" class="pb-guide" data-combo="${esc(ex.short)}">В шпаргалке: ${esc(ex.short.toLowerCase())} →</button>
     </article>`;
   }).join('');
 }
@@ -811,32 +819,24 @@ function recordHand() {
 }
 
 /* ---------- Листы ---------- */
-const COMBOS = [
-  ['Роял-флеш', 'Ts Js Qs Ks As', 'Стрит от десятки до туза одной масти. Сильнее не бывает.', '0,003%'],
-  ['Стрит-флеш', '5h 6h 7h 8h 9h', 'Пять карт подряд одной масти.', '0,03%'],
-  ['Каре', 'Qs Qh Qd Qc 7s', 'Четыре карты одного ранга.', '0,17%'],
-  ['Фулл-хаус', 'Ks Kh Kd 4c 4s', 'Тройка и пара одновременно.', '2,6%'],
-  ['Флеш', 'Ad Jd 8d 6d 2d', 'Пять карт одной масти, не обязательно подряд.', '3,0%'],
-  ['Стрит', '5c 6d 7h 8s 9c', 'Пять карт подряд, масти любые. Туз бывает и внизу: A-2-3-4-5.', '4,6%'],
-  ['Тройка', '7s 7h 7d Kc 2s', 'Три карты одного ранга. Если пара у тебя на руках и третья на столе — это «сет».', '4,8%'],
-  ['Две пары', 'Js Jd 4h 4c Ac', 'Две разные пары. Пятая карта — кикер — решает при равенстве.', '23,5%'],
-  ['Пара', 'Ts Th Ks 6d 3c', 'Две карты одного ранга.', '43,8%'],
-  ['Старшая карта', 'As Jd 8c 5h 3s', 'Ничего не собрано. Сравнивают старшие карты по очереди.', '17,4%'],
-];
-
 function renderCombos(focus = null) {
   let currentName = focus;
   if (!focus && game && current === 'table' && game.phase !== 'done' && !game.players[0].folded) {
     const me = game.players[0];
     currentName = shortName(evaluate(me.hole.concat(game.board)));
   }
-  $('#combo-list').innerHTML = COMBOS.map(([name, cards, desc, freq]) => `
-    <li class="${name === currentName ? 'current' : ''}">
-      <span class="combo-name">${name}${name === currentName ? `<small>${focus ? 'эта' : 'у тебя сейчас'}</small>` : ''}</span>
-      <span class="combo-freq">${freq}</span>
-      <span class="combo-cards">${parseCards(cards).map((c) => cardHTML(c)).join('')}</span>
-      <span class="combo-desc">${desc}</span>
-    </li>`).join('');
+  $('#combo-list').innerHTML = renderComboGuide(cardHTML, currentName, !!focus);
+  $('#draw-list').innerHTML = renderDrawGuide(cardHTML);
+  $('#guide-sources').innerHTML = renderGuideSources();
+  setGuideTab('hands');
+}
+
+function setGuideTab(tab) {
+  if (tab !== 'hands' && tab !== 'draws') return;
+  $('#guide-hands').hidden = tab !== 'hands';
+  $('#guide-draws').hidden = tab !== 'draws';
+  for (const button of $$('[data-guide-tab]')) button.setAttribute('aria-pressed', String(button.dataset.guideTab === tab));
+  $('#combos').scrollTop = 0;
 }
 
 function renderLog() {
@@ -894,6 +894,7 @@ function toast(text) {
 document.addEventListener('click', (e) => {
   const t = e.target.closest('button, [data-seat], [data-combo]');
   if (!t) return;
+  if (t.dataset.guideTab) return setGuideTab(t.dataset.guideTab);
   if (t.dataset.combo) return openSheet('combos', t.dataset.combo);
   if (t.dataset.pick !== undefined) return pickTrain(Number(t.dataset.pick));
 
@@ -956,6 +957,15 @@ document.addEventListener('click', (e) => {
   }
 });
 for (const id of ['combos', 'log', 'explain']) $(`#${id}-backdrop`).addEventListener('click', () => closeSheet(id));
+document.addEventListener('keydown', (e) => {
+  if ($('#combos').hidden) return;
+  if (e.key === 'Escape') { e.preventDefault(); closeSheet('combos'); }
+  if (e.key !== 'Tab') return;
+  const controls = [...$('#combos').querySelectorAll('button, a[href], summary')].filter((el) => el.getClientRects().length);
+  const first = controls[0], last = controls[controls.length - 1];
+  if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last?.focus(); }
+  else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
+});
 $('#opt-4color').addEventListener('change', (e) => { settings.fourColor = e.target.checked; saveSettings(); });
 $('#opt-combo').addEventListener('change', (e) => { settings.comboBoost = e.target.checked; saveSettings(); });
 
